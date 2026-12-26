@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "root=$(git rev-parse --show-toplevel) && cd \"$root\" && exec \"$root/target/release/bridge\" hook",
+            "command": "root=$(git rev-parse --show-toplevel) && exec \"$root/bridge.sh\" hook",
             "timeout": 12
           }
         ]

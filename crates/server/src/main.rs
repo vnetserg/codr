@@ -18,6 +18,7 @@ use protocol::*;
 use snapshot::Capture;
 use std::{
     fs,
+    io::Write,
     path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -228,8 +229,15 @@ async fn main() -> Result<()> {
         "package assets first (see README)"
     );
     let listener = tokio::net::TcpListener::bind(&host).await?;
+    let store = Store::open(Path::new(".codr"))?;
+    // The hook runs outside the server's environment. Publish the matching bridge
+    // atomically, only after acquiring the workspace lock.
+    let bridge = std::env::var("CODR_BRIDGE").unwrap_or_else(|_| "./target/release/bridge".into());
+    let mut hint = tempfile::NamedTempFile::new_in(&store.root)?;
+    writeln!(hint, "{bridge}")?;
+    hint.persist(store.root.join("bridge-path"))?;
     let app = Arc::new(App {
-        store: Mutex::new(Store::open(Path::new(".codr"))?),
+        store: Mutex::new(store),
         editor: Mutex::new(None),
         lease: tokio::sync::Mutex::new(()),
         epoch: utc_ms(),

@@ -3,11 +3,11 @@ import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import {
   copyFileSync,
+  renameSync,
   readFileSync,
   writeFileSync,
   mkdtempSync,
   mkdirSync,
-  symlinkSync,
   existsSync,
 } from "node:fs";
 import { resolve, join } from "node:path";
@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 
 const nixPackage = process.env.CODR_TEST_PACKAGE;
 const serverPath = nixPackage ? resolve(nixPackage, "bin/codr") : resolve("target/release/server");
-const bridgePath = "./target/release/bridge";
+const bridgePath = "./bridge.sh";
 const hookCommand = JSON.parse(readFileSync(".codex/hooks.json")).hooks.UserPromptSubmit[0].hooks[0]
   .command;
 const owner = "simulated-thread",
@@ -80,15 +80,10 @@ test.beforeEach(async ({ page }) => {
   dir = mkdtempSync(resolve("target/interview test "));
   execFileSync("git", ["init", "-q"], { cwd: dir });
   mkdirSync(join(dir, "sub"));
-  if (nixPackage) {
-    // Start like a fresh checkout. The launcher must provide the hook and CLI's executable.
-    mkdirSync(join(dir, ".codex"));
-    mkdirSync(join(dir, "crates/bridge"), { recursive: true });
-    copyFileSync(".codex/hooks.json", join(dir, ".codex/hooks.json"));
-    copyFileSync("crates/bridge/Cargo.toml", join(dir, "crates/bridge/Cargo.toml"));
-  } else {
+  copyFileSync(bridgePath, join(dir, bridgePath));
+  if (!nixPackage) {
     mkdirSync(join(dir, "target/release"), { recursive: true });
-    symlinkSync(resolve(bridgePath), join(dir, bridgePath));
+    copyFileSync("target/release/bridge", join(dir, "target/release/bridge"));
   }
   external = [];
   errors = [];
@@ -106,6 +101,7 @@ test.beforeEach(async ({ page }) => {
     if (/^https?:/.test(r.url()) && !r.url().startsWith(url + "/")) external.push(r.url());
   });
   await boot();
+  if (nixPackage) expect(existsSync(join(dir, "target"))).toBe(false);
   await page.goto(url);
   await ready(page);
 });
@@ -143,6 +139,30 @@ async function arrow(page, label) {
   await page.keyboard.insertText(label);
   await page.keyboard.press("Escape");
 }
+test("bridge launcher prefers the running package and ignores invalid or stale hints", async () => {
+  const cargo = join(dir, "target/release/bridge");
+  const hint = join(dir, ".codr/bridge-path");
+  const wrong = join(dir, "wrong-bridge");
+  if (nixPackage) {
+    mkdirSync(join(dir, "target/release"), { recursive: true });
+    writeFileSync(cargo, "#!/bin/sh\nexit 42\n", { mode: 0o755 });
+    expect(cli("doctor").editor_ready).toBe(true);
+    renameSync(cargo, wrong);
+  } else {
+    writeFileSync(wrong, "#!/bin/sh\nexit 42\n", { mode: 0o755 });
+    writeFileSync(hint, wrong + "\n");
+    expect(cli("doctor").editor_ready).toBe(true);
+  }
+
+  mkdirSync(join(dir, "result/bin"), { recursive: true });
+  const result = join(dir, "result/bin/codr-bridge");
+  if (nixPackage) copyFileSync(resolve(nixPackage, "bin/codr-bridge"), result);
+  else renameSync(cargo, result);
+  writeFileSync(hint, `/nix/store/${"0".repeat(32)}-codr-0.0.0/bin/codr-bridge\n`);
+  expect(cli("doctor").editor_ready).toBe(true);
+  expect(launch()).toBeTruthy();
+});
+
 test("both live panes, exact text, thread isolation, restart and duplicates", async ({
   page,
   context,

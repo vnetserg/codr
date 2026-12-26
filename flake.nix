@@ -47,28 +47,6 @@
             rust
             pkgs.stdenv.cc
           ];
-          setupBridge = pkgs.writeShellApplication {
-            name = "codr-setup-bridge";
-            runtimeInputs = [ pkgs.coreutils ];
-            text = ''
-              # Only set up the hook when launched from the Codr checkout.
-              if [[ ! -f .codex/hooks.json || ! -f crates/bridge/Cargo.toml ]]; then
-                exit 0
-              fi
-
-              bridge=target/release/bridge
-              if [[ -L $bridge ]]; then
-                # Refresh old Nix links, including ones left dangling by garbage collection.
-                current=$(readlink "$bridge")
-                if [[ $current == ${builtins.storeDir}/*-codr-*/bin/codr-bridge && $current != "$1" ]]; then
-                  ln -sfT "$1" "$bridge"
-                fi
-              elif [[ ! -e $bridge ]]; then
-                mkdir -p target/release
-                ln -sT "$1" "$bridge"
-              fi
-            '';
-          };
         in
         {
           default = pkgs.stdenv.mkDerivation {
@@ -117,7 +95,7 @@
               cp target/release/bridge "$out/bin/codr-bridge"
               # The playground launches rustc, rustfmt and the native linker by name.
               makeWrapper "$out/libexec/codr/server" "$out/bin/codr" \
-                --run "${lib.getExe setupBridge} $out/bin/codr-bridge" \
+                --set CODR_BRIDGE "$out/bin/codr-bridge" \
                 --prefix PATH : "${playgroundPath}" \
                 ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''--set SDKROOT "$SDKROOT"''}
               runHook postInstall
