@@ -2,7 +2,7 @@
 
 > This project is 100% vibe-coded. Use it at your own risk.
 
-Codr is a tool for AI-assisted interview practice. It supports coding excercises in Rust and system design problems.
+Codr is a tool for AI-assisted interview practice. It supports coding exercises in Rust and system design problems.
 
 <p align="center">
   <a href="docs/screenshots/system-design.png?raw=true"><img src="docs/screenshots/system-design.png" width="49%" alt="System design board showing a URL shortener with Redis, Postgres, and Kafka"></a>
