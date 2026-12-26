@@ -152,6 +152,7 @@ test("the launch URL grants access until restart and invalid browser credentials
 }) => {
   const firstUrl = launchUrl;
   const workspace = page.url();
+  expect(new URL(workspace).pathname).toMatch(/^\/[A-Za-z0-9]{12}\/$/);
   const exchange = await page.request.get(firstUrl, { maxRedirects: 0 });
   expect(exchange.status()).toBe(303);
   expect(exchange.headers()["referrer-policy"]).toBe("no-referrer");
@@ -193,6 +194,7 @@ test("the launch URL grants access until restart and invalid browser credentials
   expect(cli("doctor").editor_ready).toBe(false);
   await page.goto(launchUrl);
   await ready(page);
+  expect(page.url()).not.toBe(workspace);
   expect((await request.get(page.url(), { headers: cookie })).status()).toBe(401);
   await page.reload();
   await ready(page);

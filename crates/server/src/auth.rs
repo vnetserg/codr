@@ -5,6 +5,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use constant_time_eq::constant_time_eq;
+use rand::distr::{Alphanumeric, SampleString};
 use serde::Deserialize;
 
 pub struct Auth {
@@ -31,7 +32,7 @@ impl Auth {
             cookie: format!("codr_{port}={}", secret()),
             // Cookies are shared across ports. Keep this one off other local
             // apps' usual paths. Knowing this path alone grants no access.
-            scope: format!("/codr-{}", uuid::Uuid::new_v4().simple()),
+            scope: format!("/{}", Alphanumeric.sample_string(&mut rand::rng(), 12)),
         }
     }
 

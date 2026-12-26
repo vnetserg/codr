@@ -2483,6 +2483,7 @@ dependencies = [
  "constant_time_eq",
  "getrandom 0.4.4",
  "protocol",
+ "rand 0.9.5",
  "rustix",
  "serde",
  "serde_json",
