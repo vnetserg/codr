@@ -107,14 +107,14 @@ async fn retry_after_browser_disconnect_recovers_session_without_restarting() {
 
 #[test]
 fn solo_timer_freezes_exact_remainder_and_survives_restart() {
-    use PracticeAction::*;
+    use TimerAction::*;
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
     let start = Start {
         duration_seconds: 90,
     };
     assert_eq!(
-        store.practice(
+        store.timer_action(
             None,
             Start {
                 duration_seconds: 0
@@ -123,12 +123,12 @@ fn solo_timer_freezes_exact_remainder_and_survives_restart() {
         ),
         Err(Fault::Invalid)
     );
-    store.practice(None, start, 100).unwrap();
+    store.timer_action(None, start, 100).unwrap();
     let id = store.clock(100).practice.unwrap().id;
     assert!(store.round().is_none());
     assert_eq!(store.clock(101).remaining_ms, 89_999);
-    assert_eq!(store.practice(None, start, 200), Err(Fault::Busy));
-    store.practice(Some(id), Pause, 1323).unwrap();
+    assert_eq!(store.timer_action(None, start, 200), Err(Fault::Busy));
+    store.timer_action(Some(id), Pause, 1323).unwrap();
     assert_eq!(store.clock(5000).remaining_ms, 88_777);
     drop(store);
 
@@ -137,17 +137,17 @@ fn solo_timer_freezes_exact_remainder_and_survives_restart() {
     assert_eq!(store.clock(200_000).elapsed_ms, 1223);
     let handle = store.launch(Id::new_v4(), Id::new_v4(), 200_000);
     assert_eq!(store.start(handle, 60, 200_000).unwrap_err(), Fault::Busy);
-    store.practice(Some(id), Resume, 200_000).unwrap();
+    store.timer_action(Some(id), Resume, 200_000).unwrap();
     drop(store);
     let mut store = Store::open(dir.path()).unwrap();
     assert_eq!(store.clock(288_776).remaining_ms, 1);
     assert_eq!(store.clock(288_777).state, Phase::Expired);
-    assert!(store.practice(Some(id), Pause, 288_777).is_err());
-    store.practice(Some(id), start, 300_000).unwrap();
+    assert!(store.timer_action(Some(id), Pause, 288_777).is_err());
+    store.timer_action(Some(id), start, 300_000).unwrap();
     let next = store.clock(300_000).practice.unwrap().id;
     assert_ne!(next, id);
-    assert!(store.practice(Some(id), Reset, 300_001).is_err());
-    store.practice(Some(next), Reset, 300_002).unwrap();
+    assert!(store.timer_action(Some(id), Reset, 300_001).is_err());
+    store.timer_action(Some(next), Reset, 300_002).unwrap();
     assert_eq!(store.clock(300_003).state, Phase::Idle);
     drop(store);
     assert_eq!(
@@ -157,8 +157,8 @@ fn solo_timer_freezes_exact_remainder_and_survives_restart() {
 }
 
 #[test]
-fn browser_cannot_modify_a_codex_timer_even_at_zero() {
-    use PracticeAction::*;
+fn codex_timer_freezes_across_restart_and_resumes_with_the_same_chat() {
+    use TimerAction::*;
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
     let owner = Id::new_v4();
@@ -168,19 +168,77 @@ fn browser_cannot_modify_a_codex_timer_even_at_zero() {
     let start = Start {
         duration_seconds: 60,
     };
-    for now in [200, 1100] {
-        for action in [start, Pause, Resume, Reset] {
-            assert_eq!(store.practice(id, action, now), Err(Fault::Busy));
-        }
-        assert_eq!(store.clock(now).session.unwrap().deadline_utc_ms, 1100);
-        assert_eq!(store.round().unwrap().owner, owner);
-    }
-    store.finish(owner, session.id, 1100).unwrap();
-    assert!(store.practice(id, Reset, 1101).is_err());
-    store.practice(id, start, 1102).unwrap();
+    assert_eq!(store.timer_action(None, Pause, 150), Err(Fault::Busy));
+    assert_eq!(store.timer_action(id, start, 150), Err(Fault::Busy));
+    store.timer_action(id, Pause, 243).unwrap();
+    drop(store);
+
+    let mut store = Store::open(dir.path()).unwrap();
+    let frozen = store.clock(10_000);
+    assert_eq!(frozen.state, Phase::Paused);
+    assert_eq!(frozen.elapsed_ms, 143);
+    assert_eq!(frozen.remaining_ms, 857);
+    assert_eq!(
+        store.finish(owner, session.id, 10_000),
+        Err(Fault::StillRunning)
+    );
+    assert_eq!(store.timer_action(id, start, 10_000), Err(Fault::Busy));
+    store.timer_action(id, Resume, 10_000).unwrap();
+    store.timer_action(id, Pause, 10_200).unwrap();
+    store.timer_action(id, Resume, 15_000).unwrap();
+    let running = store.clock(15_001);
+    assert_eq!(running.elapsed_ms, 344);
+    assert_eq!(running.remaining_ms, 656);
+    assert_eq!(running.session.unwrap().started_utc_ms, 100);
+    assert_eq!(running.session.unwrap().deadline_utc_ms, 15_657);
+    assert_eq!(store.round().unwrap().owner, owner);
+    assert_eq!(store.clock(15_657).state, Phase::Expired);
+    assert_eq!(store.timer_action(id, Pause, 15_657), Err(Fault::Busy));
+    assert_eq!(store.timer_action(id, start, 15_657), Err(Fault::Busy));
+    store.timer_action(id, Reset, 15_657).unwrap();
+    assert_eq!(store.clock(15_658).state, Phase::Idle);
     assert!(store.round().is_none());
     assert_eq!(
-        store.finish(owner, session.id, 1103).unwrap_err(),
-        Fault::WrongThread
+        store.finish(owner, session.id, 15_659),
+        Err(Fault::WrongThread)
     );
+    assert_eq!(
+        store.start(handle, 10, 15_660).unwrap_err(),
+        Fault::InvalidHandle
+    );
+}
+
+#[test]
+fn stopping_a_paused_interview_preserves_feedback_until_reset() {
+    use TimerAction::*;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let owner = Id::new_v4();
+    let handle = store.launch(owner, Id::new_v4(), 0);
+    let id = store.start(handle, 60, 100).unwrap().id;
+    for action in [Pause, Resume, Stop, Reset] {
+        assert_eq!(
+            store.control_round(Id::new_v4(), id, action, 150),
+            Err(Fault::WrongThread)
+        );
+    }
+    store.control_round(owner, id, Pause, 250).unwrap();
+    store.control_round(owner, id, Stop, 70_000).unwrap();
+    drop(store);
+
+    let mut store = Store::open(dir.path()).unwrap();
+    let closed = store.clock(80_000);
+    assert_eq!(closed.state, Phase::Closed);
+    assert_eq!(closed.remaining_ms, 0);
+    assert_eq!(closed.elapsed_ms, 150);
+    assert_eq!(store.round().unwrap().owner, owner);
+    assert_eq!(
+        store.control_round(owner, id, Resume, 80_000),
+        Err(Fault::Busy)
+    );
+    store.control_round(owner, id, Reset, 80_000).unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.clock(90_000).state, Phase::Idle);
+    assert!(store.round().is_none());
 }

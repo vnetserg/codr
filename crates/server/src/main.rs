@@ -109,7 +109,7 @@ impl App {
             };
             let capture = self.capture(session_id).await;
             let mut s = self.store.lock().unwrap();
-            // A closed chat may have been replaced by solo practice during export.
+            // The browser may have reset or replaced the round during export.
             if s.round().is_none_or(|r| r.session.id != session_id) {
                 return Err(Fault::WrongThread);
             }
@@ -149,6 +149,16 @@ impl App {
             } => {
                 s.start(handle, duration_seconds, now)?;
                 Reply::Started {
+                    clock: s.clock(now),
+                }
+            }
+            Command::Timer {
+                owner,
+                session_id,
+                action,
+            } => {
+                s.control_round(owner, session_id, action, now)?;
+                Reply::Timer {
                     clock: s.clock(now),
                 }
             }

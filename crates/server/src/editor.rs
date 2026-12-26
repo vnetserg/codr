@@ -143,7 +143,7 @@ async fn run(app: &App, socket: &mut WebSocket) -> Result<()> {
                     app.store
                         .lock()
                         .unwrap()
-                        .practice(expected_id, action, app.now())
+                        .timer_action(expected_id, action, app.now())
                 } else {
                     Err(Fault::NotReady)
                 };

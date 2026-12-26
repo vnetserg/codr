@@ -2,11 +2,14 @@ use super::{Icon, Outbox};
 use dioxus::prelude::*;
 use gloo_timers::future::TimeoutFuture;
 use js_sys::Date;
-use protocol::{Clock, FromBrowser, Phase, PracticeAction};
+use protocol::{Clock, FromBrowser, Phase, TimerAction};
 
 fn time_text(clock: Clock, received: f64) -> String {
     if clock.state == Phase::Idle {
         return "Idle".into();
+    }
+    if clock.state == Phase::Closed {
+        return "Ended".into();
     }
     let since_tick = if clock.state == Phase::Running {
         (Date::now() - received).max(0.0) as i64
@@ -62,6 +65,11 @@ pub fn Timer(source: Signal<(Clock, f64)>, outbox: Outbox) -> Element {
         }
     };
     let closed = clock.state == Phase::Closed;
+    let reset_title = if clock.session.is_some() {
+        "Reset timer and stop sharing with Codex"
+    } else {
+        "Reset timer"
+    };
     rsx! {
         div { class:"timer-tools",
             div {class:"timer", class:if expired{"expired"}, role:"timer",
@@ -69,31 +77,29 @@ pub fn Timer(source: Signal<(Clock, f64)>, outbox: Outbox) -> Element {
                 "{text}"
             }
             if clock.session.is_some() {
-                span {class:"timer-lock",title:"Timer controlled by Codex",
-                    Icon{path:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3"}
-                    "Codex"
-                }
+                span {class:"timer-owner",title:"Linked to a Codex interview", "Codex"}
             }
-            if let Some(practice) = clock.practice {
+            if clock.state != Phase::Idle {
                 if paused {span{class:"paused", "Paused"}}
-                if clock.state == Phase::Expired {
+                if let Some(practice) = clock.practice.filter(|_| clock.state == Phase::Expired) {
                     button { title:"Restart timer", "aria-label":"Restart timer",disabled:offline,
-                        onclick:move |_|send(PracticeAction::Start{duration_seconds:practice.duration_seconds}),
+                        onclick:move |_|send(TimerAction::Start{duration_seconds:practice.duration_seconds}),
                         Icon{path:"M6 4l13 8-13 8z"}
                     }
                 } else if paused {
                     button { title:"Resume timer", "aria-label":"Resume timer",disabled:offline,
-                        onclick:move |_|send(PracticeAction::Resume), Icon{path:"M6 4l13 8-13 8z"}
+                        onclick:move |_|send(TimerAction::Resume), Icon{path:"M6 4l13 8-13 8z"}
                     }
-                } else {
+                } else if clock.state == Phase::Running && !expired {
                     button { title:"Pause timer", "aria-label":"Pause timer",disabled:offline,
-                        onclick:move |_|send(PracticeAction::Pause), Icon{path:"M8 5v14M16 5v14"}
+                        onclick:move |_|send(TimerAction::Pause), Icon{path:"M8 5v14M16 5v14"}
                     }
                 }
-                button { title:"Reset timer", "aria-label":"Reset timer",disabled:offline,
-                    onclick:move |_|send(PracticeAction::Reset),Icon{path:"M3 4v6h6M3 10a9 9 0 1 1 2 8"}
+                button { title:reset_title, "aria-label":"Reset timer",disabled:offline,
+                    onclick:move |_|send(TimerAction::Reset),Icon{path:"M3 4v6h6M3 10a9 9 0 1 1 2 8"}
                 }
-            } else if clock.state == Phase::Idle || closed {
+            }
+            if clock.state == Phase::Idle || closed {
                 button { class:"timer-setup", "popovertarget":"solo-panel", disabled:offline,
                     if closed {"New practice timer"} else {"Set timer"}
                 }
@@ -102,7 +108,7 @@ pub fn Timer(source: Signal<(Clock, f64)>, outbox: Outbox) -> Element {
                     onsubmit: move |e| {
                         e.prevent_default();
                         if let Some(duration_seconds) = total {
-                            send(PracticeAction::Start{duration_seconds});
+                            send(TimerAction::Start{duration_seconds});
                         }
                     },
                     div {class:"solo-heading",

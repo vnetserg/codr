@@ -181,16 +181,9 @@ footer span {
   font-variant-numeric: tabular-nums;
 }
 
-.timer-lock,
+.timer-owner,
 .paused {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   font-size: 13px;
-}
-.timer-lock svg {
-  width: 14px;
-  color: var(--accent);
 }
 .paused {
   color: var(--nord13);

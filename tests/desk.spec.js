@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   mkdirSync,
   existsSync,
+  readdirSync,
 } from "node:fs";
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -1011,17 +1012,104 @@ test("solo timer supports presets, pause across restart, reset and custom expiry
   await expect(editor(page)).toHaveText("preserved");
 });
 
-test("Codex locks browser controls through expiry and only a new solo round detaches the chat", async ({
-  page,
-}) => {
+test("Codex timer can be paused, resumed and reset from either side", async ({ page }) => {
+  await type(page, "preserved");
   await button(page, "Set timer").click();
-  const session = cli("start", launch(), "3").clock.session;
-  const lock = page.getByTitle("Timer controlled by Codex");
-  await expect(lock).toBeVisible();
+  const session = cli("start", launch(), "90").clock.session;
+  const pause = button(page, "Pause timer");
+  const resume = button(page, "Resume timer");
+  await expect(pause).toBeVisible();
   await page.screenshot({ path: "target/codex-timer.png" });
   await expect(button(page, "Start timer")).not.toBeVisible();
-  await expect(page.getByRole("button", { name: /timer/i })).toHaveCount(0);
-  // Bypass the UI on the real editing connection to exercise server enforcement.
+  await pause.click();
+  await expect(resume).toBeVisible();
+  const frozen = cli("doctor").clock;
+  expect(frozen.state).toBe("paused");
+  expect(snap().submitted_state).toBe("paused");
+  await stop();
+  await expect(resume).toBeDisabled();
+  await boot();
+  await page.goto(launchUrl);
+  await ready(page);
+  await expect(resume).toBeVisible();
+  expect(cli("doctor").clock.remaining_ms).toBe(frozen.remaining_ms);
+  const resumed = cli("resume", session.id).clock;
+  expect(resumed.remaining_ms).toBe(frozen.remaining_ms);
+  expect(resumed.session.deadline_utc_ms).toBeGreaterThan(session.deadline_utc_ms);
+  await expect(pause).toBeVisible();
+  expect(cli("pause", session.id).clock.state).toBe("paused");
+  await resume.click();
+  await expect(pause).toBeVisible();
+  expect(snap().submitted_state).toBe("running");
+  await button(page, "Reset timer").click();
+  await expect(button(page, "Set timer")).toBeVisible();
+  expect(cli("doctor").clock.state).toBe("idle");
+  expect(hook("later follow-up")).toBeNull();
+  await expect(editor(page)).toHaveText("preserved");
+
+  const next = cli("start", launch(), "90").clock.session;
+  for (const [thread, id] of [
+    ["unknown", next.id],
+    [owner, session.id],
+  ]) {
+    const result = spawnSync("../bridge.sh", ["reset", id], {
+      cwd: join(dir, "practice"),
+      env: { ...env, CODEX_THREAD_ID: thread },
+    });
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout).error).toBe("wrong_thread");
+  }
+  await pause.click();
+  await expect(resume).toBeVisible();
+  expect(cli("reset", next.id).clock.state).toBe("idle");
+  await expect(button(page, "Set timer")).toBeVisible();
+  expect(hook("follow-up")).toBeNull();
+});
+
+test("Codex can stop early and review work until reset", async ({ page }) => {
+  const { id } = cli("start", launch(), "90").clock.session;
+  await type(page, "feedback");
+  const stopped = cli("stop", id);
+  expect(stopped.clock).toMatchObject({ state: "closed", remaining_ms: 0 });
+  await expect(page.getByRole("timer")).toHaveText("Ended");
+  await expect(button(page, "New practice timer")).toBeVisible();
+  expect(snap()).toMatchObject({ submitted_state: "closed", code: "feedback" });
+  expect(cli("finish", id).closed_now).toBe(false);
+  expect(cli("reset", id).clock.state).toBe("idle");
+  await expect(button(page, "Set timer")).toBeVisible();
+  expect(hook("follow-up")).toBeNull();
+});
+
+test("resetting a Codex timer discards an in-flight snapshot", async ({ page }) => {
+  cli("start", launch(), "90");
+  await expect(button(page, "Pause timer")).toBeVisible();
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).Rendered) {
+        window.finishExport = () => send.call(this, data);
+        return;
+      }
+      return send.call(this, data);
+    };
+  });
+  const child = spawn(bridgePath, ["snapshot"], { cwd: dir, env });
+  let response = "";
+  child.stdout.on("data", (data) => (response += data));
+  const closed = once(child, "close");
+  await page.waitForFunction(() => !!window.finishExport);
+  await button(page, "Reset timer").click();
+  await expect(button(page, "Set timer")).toBeVisible();
+  await page.evaluate(() => window.finishExport());
+  await closed;
+  expect(JSON.parse(response).error).toBe("wrong_thread");
+  expect(readdirSync(join(dir, ".codr/snapshots"))).toEqual([]);
+  expect(hook("later follow-up")).toBeNull();
+});
+
+test("Codex timer rejects stale controls and still supports normal expiry and follow-up", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
@@ -1031,14 +1119,16 @@ test("Codex locks browser controls through expiry and only a new solo round deta
   });
   await page.reload();
   await ready(page);
-  await expect(lock).toBeVisible();
+  const session = cli("start", launch(), "3").clock.session;
+  await expect(button(page, "Pause timer")).toBeVisible();
   await page.evaluate((expected_id) => {
     window.editorSocket.send(JSON.stringify({ Practice: { expected_id, action: "Reset" } }));
-  }, session.id);
+  }, randomUUID());
   await expect(page.getByText("This timer action is unavailable.")).toBeVisible();
   expect(cli("doctor").clock.session).toEqual(session);
   await expect(page.getByRole("timer")).toHaveText("Time’s up");
-  await expect(page.getByRole("button", { name: /timer/i })).toHaveCount(0);
+  await expect(button(page, "Pause timer")).toHaveCount(0);
+  await expect(button(page, "Reset timer")).toBeVisible();
   expect(snap().submitted_state).toBe("expired");
   expect(cli("finish", session.id).closed_now).toBe(true);
   await expect(button(page, "New practice timer")).toBeVisible();

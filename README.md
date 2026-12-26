@@ -47,9 +47,13 @@ Give me a 30-minute Rust interview on merging overlapping intervals.
 Ask one question at a time. Give hints only if I ask.
 ```
 
-Codex controls the timer. Each time you reply in the interview chat, the hook
-captures your code and board for Codex to review. When time runs out, send
-“Please give me feedback” to wrap up.
+You can pause, resume, or reset the timer in the browser or ask Codex to do it.
+Each reply in the interview chat shares a snapshot of your code and board,
+even while paused.
+
+To finish early, ask Codex to stop the timer. You can still ask for feedback
+after stopping or when time runs out. **Reset** returns the timer to Idle and
+stops sharing with that chat. Your code and board stay in place.
 
 For longer examples, try the [Rust interview](examples/rust.md) or
 [system design interview](examples/design.md).

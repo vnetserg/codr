@@ -17,6 +17,10 @@ pub struct Session {
     pub id: Id,
     pub started_utc_ms: i64,
     pub deadline_utc_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_at_utc_ms: Option<i64>,
+    #[serde(default)]
+    pub paused_ms: i64,
     pub closed: bool,
 }
 
@@ -35,10 +39,11 @@ pub enum Countdown {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub enum PracticeAction {
+pub enum TimerAction {
     Start { duration_seconds: u32 },
     Pause,
     Resume,
+    Stop,
     Reset,
 }
 
@@ -96,10 +101,17 @@ impl Clock {
             state: Phase::Idle,
         };
         if let Some(s) = session {
-            clock.elapsed_ms = (now - s.started_utc_ms).max(0);
-            clock.remaining_ms = (s.deadline_utc_ms - now).max(0);
+            let effective_now = if s.closed {
+                s.deadline_utc_ms
+            } else {
+                s.paused_at_utc_ms.unwrap_or(now)
+            };
+            clock.elapsed_ms = (effective_now - s.started_utc_ms - s.paused_ms).max(0);
+            clock.remaining_ms = (s.deadline_utc_ms - effective_now).max(0);
             clock.state = if s.closed {
                 Phase::Closed
+            } else if s.paused_at_utc_ms.is_some() {
+                Phase::Paused
             } else if clock.remaining_ms == 0 {
                 Phase::Expired
             } else {
@@ -237,7 +249,7 @@ pub enum FromBrowser {
     Stop,
     Practice {
         expected_id: Option<Id>,
-        action: PracticeAction,
+        action: TimerAction,
     },
     Save(Document),
     Freeze(Ticket, Document),
@@ -254,10 +266,27 @@ pub struct Request {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Command {
     Doctor,
-    Launch { owner: Id, key: Id },
-    Start { handle: Id, duration_seconds: i64 },
-    Snapshot { owner: Id, turn: Id },
-    Finish { owner: Id, session_id: Id },
+    Launch {
+        owner: Id,
+        key: Id,
+    },
+    Start {
+        handle: Id,
+        duration_seconds: i64,
+    },
+    Timer {
+        owner: Id,
+        session_id: Id,
+        action: TimerAction,
+    },
+    Snapshot {
+        owner: Id,
+        turn: Id,
+    },
+    Finish {
+        owner: Id,
+        session_id: Id,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -307,6 +336,9 @@ pub enum Reply {
         handle: Id,
     },
     Started {
+        clock: Clock,
+    },
+    Timer {
         clock: Clock,
     },
     Snapshot {

@@ -36,12 +36,14 @@ mod tests {
 
     #[test]
     fn exact_boundary_and_restart() {
-        let session = Session {
-            id: Id::nil(),
-            started_utc_ms: 1000,
-            deadline_utc_ms: 2000,
-            closed: false,
-        };
+        // Sessions saved before pause support have no pause metadata.
+        let session: Session = serde_json::from_value(serde_json::json!({
+            "id": Id::nil(),
+            "started_utc_ms": 1000,
+            "deadline_utc_ms": 2000,
+            "closed": false,
+        }))
+        .unwrap();
         let clock = |now| Clock::at(Some(&session), now);
         assert_eq!(clock(999).elapsed_ms, 0);
         assert_eq!(clock(1999).remaining_ms, 1);

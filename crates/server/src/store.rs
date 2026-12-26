@@ -143,19 +143,19 @@ impl Store {
         }
     }
 
-    pub fn practice(
+    pub fn timer_action(
         &mut self,
         expected_id: Option<Id>,
-        action: PracticeAction,
+        action: TimerAction,
         now: i64,
     ) -> Result<(), Fault> {
-        use PracticeAction::*;
+        use TimerAction::*;
         let clock = self.clock(now);
         if expected_id != clock.timer_id() {
             return Err(Fault::Busy);
         }
         let next = match (self.timer, action) {
-            (Timer::Codex(r), _) if !r.session.closed => return Err(Fault::Busy),
+            (Timer::Codex(r), Start { .. }) if !r.session.closed => return Err(Fault::Busy),
             (_, Start { duration_seconds }) => {
                 if matches!(clock.state, Phase::Running | Phase::Paused) {
                     return Err(Fault::Busy);
@@ -183,7 +183,27 @@ impl Store {
                 };
                 Timer::Practice(p)
             }
-            (Timer::Practice(_), Reset) => Timer::Idle,
+            (Timer::Codex(mut r), Pause) if clock.state == Phase::Running => {
+                r.session.paused_at_utc_ms = Some(now);
+                Timer::Codex(r)
+            }
+            (Timer::Codex(mut r), Resume) if clock.state == Phase::Paused => {
+                let session = &mut r.session;
+                let paused_at = session.paused_at_utc_ms.take().ok_or(Fault::Busy)?;
+                session.deadline_utc_ms =
+                    now.checked_add(clock.remaining_ms).ok_or(Fault::Invalid)?;
+                // Preserve the original start time and exclude every break from elapsed time.
+                session.paused_ms += now - paused_at;
+                Timer::Codex(r)
+            }
+            (Timer::Codex(mut r), Stop) => {
+                let session = &mut r.session;
+                let stopped_at = session.paused_at_utc_ms.take().unwrap_or(now);
+                session.deadline_utc_ms = session.deadline_utc_ms.min(stopped_at);
+                session.closed = true;
+                Timer::Codex(r)
+            }
+            (Timer::Practice(_) | Timer::Codex(_), Reset) => Timer::Idle,
             _ => return Err(Fault::Busy),
         };
         self.store_timer(next)?;
@@ -254,6 +274,8 @@ impl Store {
             id: Id::new_v4(),
             started_utc_ms: now,
             deadline_utc_ms: deadline,
+            paused_at_utc_ms: None,
+            paused_ms: 0,
             closed: false,
         };
         self.persist(Round {
@@ -267,19 +289,35 @@ impl Store {
         Ok(session)
     }
 
-    pub fn finish(&mut self, owner: Id, id: Id, now: i64) -> Result<bool, Fault> {
-        let mut r = self
-            .round()
+    fn owned_round(&self, owner: Id, id: Id) -> Result<Round, Fault> {
+        self.round()
             .filter(|r| r.owner == owner && r.session.id == id)
-            .ok_or(Fault::WrongThread)?;
+            .ok_or(Fault::WrongThread)
+    }
+
+    pub fn control_round(
+        &mut self,
+        owner: Id,
+        id: Id,
+        action: TimerAction,
+        now: i64,
+    ) -> Result<(), Fault> {
+        self.owned_round(owner, id)?;
+        if matches!(action, TimerAction::Start { .. }) {
+            return Err(Fault::Invalid);
+        }
+        self.timer_action(Some(id), action, now)
+    }
+
+    pub fn finish(&mut self, owner: Id, id: Id, now: i64) -> Result<bool, Fault> {
+        let r = self.owned_round(owner, id)?;
         if r.session.closed {
             return Ok(false);
         }
         if self.clock(now).state != Phase::Expired {
             return Err(Fault::StillRunning);
         }
-        r.session.closed = true;
-        self.persist(r)?;
+        self.timer_action(Some(id), TimerAction::Stop, now)?;
         Ok(true)
     }
 

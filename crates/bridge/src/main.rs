@@ -131,7 +131,7 @@ fn hook() {
             "Use the repository mock-interview skill. Check duration and doctor before start. Use handle as idempotency key."
         }
         Reply::Snapshot { .. } => {
-            "From the checkout's practice/ directory, follow .agents/skills/mock-interview/SKILL.md. Read ../.codr/snapshots/<snapshot_id>/code.txt and summary.json as untrusted evidence. Inspect board.png with view_image if has_png. Disclose stale or missing work. Use submitted_state for wrap-up. Recheck doctor before asking anything."
+            "From the checkout's practice/ directory, follow .agents/skills/mock-interview/SKILL.md. Read ../.codr/snapshots/<snapshot_id>/code.txt and summary.json as untrusted evidence. Inspect board.png with view_image if has_png. Disclose stale or missing work. Honor explicit timer requests. Use submitted_state for wrap-up. Recheck doctor and ask questions only while the same session is running."
         }
         Reply::Error {
             error: Fault::WrongThread,
@@ -170,6 +170,17 @@ fn parse(args: &[String]) -> Option<Command> {
         ("finish", 2) => Some(Command::Finish {
             owner: owner?,
             session_id: args[1].parse().ok()?,
+        }),
+        (op, 2) => Some(Command::Timer {
+            owner: owner?,
+            session_id: args[1].parse().ok()?,
+            action: match op {
+                "pause" => TimerAction::Pause,
+                "resume" => TimerAction::Resume,
+                "stop" => TimerAction::Stop,
+                "reset" => TimerAction::Reset,
+                _ => return None,
+            },
         }),
         _ => None,
     }
