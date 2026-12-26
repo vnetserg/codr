@@ -10,7 +10,7 @@ From the Git root with flakes enabled, run
 nix run .
 ```
 
-Open [127.0.0.1:4317](http://127.0.0.1:4317). The first run builds the server, bridge and browser assets. The launcher puts the flake's Rust toolchain and native linker first on the server's PATH. Run, Compile, Test and Format use that toolchain even if rustup is installed. On macOS the launcher also sets the Nix SDK path. The workspace stays in `.codr/` in your current directory.
+Open the **full URL printed in the terminal**, including `?token=…`. The first run builds the server, bridge and browser assets. The launcher puts the flake's Rust toolchain and native linker first on the server's PATH. Run, Compile, Test and Format use that toolchain even if rustup is installed. On macOS the launcher also sets the Nix SDK path. The workspace stays in `.codr/` in your current directory.
 
 For **Codex interviews**, the hook and skill use [`./bridge.sh`](bridge.sh). Running `nix run .` is enough to make the matching bridge available. Nix leaves Cargo's `target/` directory alone. Run `./bridge.sh doctor` to check the connection. [Review the project hook in Codex](#review-and-use-in-codex) before your first interview and whenever its command changes.
 
@@ -35,7 +35,13 @@ From the root in Terminal, run one command and leave it running.
 
 ## Using the workspace
 
-Open [127.0.0.1:4317](http://127.0.0.1:4317) in one tab. Wait for **Connected** and **Idle** on a new workspace. Switch layouts or drag the divider. Click the intended pane before using shortcuts. In the pad press `i` to insert and Escape for normal mode. Use the language selector or switch Vim off without replacing your buffer.
+Open the terminal link in one tab. It looks like `http://127.0.0.1:4317/?token=…`. **Keep the link private.** Anyone with it and access to the loopback server can run code as your local account. Keep it out of chat, screenshots and shared logs.
+
+Each start creates a fresh token. Codr exchanges the token for a session cookie and redirects to a URL without the token. Reloading that page works until you restart the server or clear the cookie. After a restart, open the new terminal link. Missing, invalid or expired credentials return HTTP 401. The page, its assets and the WebSocket that accepts playground commands all require authentication.
+
+The local Codex bridge and CLI still use the workspace files without a browser token. Their protocol has no command to compile or run code.
+
+Wait for **Connected** and **Idle** on a new workspace. Switch layouts or drag the divider. Click the intended pane before using shortcuts. In the pad press `i` to insert and Escape for normal mode. Use the language selector or switch Vim off without replacing your buffer.
 
 The workspace uses the dark [Nord palette](https://www.nordtheme.com/docs/colors-and-palettes/). The board displays in dark mode while saved scenes and PNG snapshots keep their original drawing colors.
 
@@ -101,7 +107,7 @@ Run a 60-second interview. Ask me to design a counter for unique riders boarding
 ## Troubleshooting and removal
 
 * If the skill or hook is absent, reopen this checkout in a fresh **local** chat, check project trust, hook review and the built binary. Cloud orchestration or managed policy can prevent local command hooks. With no usable thread identity or backend, stop and restore the connection. Do not disable sandboxing.
-* If `doctor` reports `offline`, run the server from the same Git root. If `editor_ready` is false, open the exact URL above. Close a duplicate tab and reload the tab you want to use. Keep an unsynced tab open until reconnection. On conflict, copy the work before reloading. Use `CODR_PORT=4318 ./target/release/server` and the matching URL if the port is occupied.
+* If `doctor` reports `offline`, run the server from the same Git root. If `editor_ready` is false or the browser reports an authentication error, open the full link from the latest server start. Close a duplicate tab and reload the tab you want to use. On conflict, copy the work before reloading. Use `CODR_PORT=4318 ./target/release/server` and the printed link if the port is occupied.
 * For a **clean reset**, first wait for Saved, close the tab and stop the server with Ctrl-C. From the root run `mv .codr "../codr-backup-$(date +%Y%m%d-%H%M%S)"` and restart. This archives the binding, deadline, work and snapshots together. A fresh workspace ignores old browser drafts. Restore by stopping again and moving the backup back to `.codr` with no existing directory there.
 * To remove the integration, disable the project hook in Settings, stop the server and remove `.codex/hooks.json` and `.agents/skills/mock-interview/`. Reopen the project. To uninstall everything, archive work first, delete this dedicated checkout including generated `target/`, `node_modules/` and `.codr/`, then clear site data for the loopback origin. No global configuration is required.
 

@@ -80,6 +80,7 @@ async fn retry_after_browser_disconnect_recovers_session_without_restarting() {
     let handle = store.launch(Id::new_v4(), Id::new_v4(), now);
     let first = store.start(handle, 60, now).unwrap();
     let app = App {
+        auth: auth::Auth::new(4317),
         store: Mutex::new(store),
         editor: Mutex::new(None),
         lease: tokio::sync::Mutex::new(()),

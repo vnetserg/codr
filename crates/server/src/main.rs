@@ -1,3 +1,4 @@
+mod auth;
 mod editor;
 mod runner;
 mod snapshot;
@@ -9,7 +10,7 @@ use anyhow::{Result, ensure};
 use axum::{
     Router,
     extract::{Request as HttpRequest, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::Response,
     routing::get,
@@ -38,6 +39,7 @@ fn utc_ms() -> i64 {
 }
 
 struct App {
+    auth: auth::Auth,
     store: Mutex<Store>,
     editor: Mutex<Option<mpsc::Sender<editor::Job>>>,
     lease: tokio::sync::Mutex<()>,
@@ -209,7 +211,19 @@ async fn local(
     {
         return Err(StatusCode::FORBIDDEN);
     }
-    let mut res = next.run(req).await;
+    // Only the token exchange is public. In particular, no WebSocket upgrade
+    // or static file request reaches a handler without a current session.
+    let mut res = if req.method() == Method::GET && req.uri().path() == "/" {
+        app.auth.login(req.uri())
+    } else if app.auth.authorized(req.headers()) {
+        next.run(req).await
+    } else {
+        auth::Auth::denied()
+    };
+    res.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res.headers_mut().insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static(
@@ -222,13 +236,13 @@ async fn main() -> Result<()> {
     let port = std::env::var("CODR_PORT")
         .unwrap_or_else(|_| "4317".into())
         .parse::<u16>()?;
-    let host = format!("127.0.0.1:{port}");
     let assets = std::env::current_exe()?.parent().unwrap().join("site");
     ensure!(
         assets.join("index.html").is_file(),
         "package assets first (see README)"
     );
-    let listener = tokio::net::TcpListener::bind(&host).await?;
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    let address = listener.local_addr()?;
     let store = Store::open(Path::new(".codr"))?;
     // The hook runs outside the server's environment. Publish the matching bridge
     // atomically, only after acquiring the workspace lock.
@@ -237,20 +251,23 @@ async fn main() -> Result<()> {
     writeln!(hint, "{bridge}")?;
     hint.persist(store.root.join("bridge-path"))?;
     let app = Arc::new(App {
+        auth: auth::Auth::new(address.port()),
         store: Mutex::new(store),
         editor: Mutex::new(None),
         lease: tokio::sync::Mutex::new(()),
         epoch: utc_ms(),
         boot: Instant::now(),
-        host: host.clone(),
+        host: address.to_string(),
     });
     tokio::spawn(app.clone().inbox());
-    let router = Router::new()
+    let workspace = Router::new()
         .route("/ws", get(editor::upgrade))
         .fallback_service(ServeDir::new(assets))
-        .layer(middleware::from_fn_with_state(app.clone(), local))
-        .with_state(app);
-    println!("Codr   http://{host}");
+        .with_state(app.clone());
+    let router = Router::new()
+        .nest_service(&app.auth.scope, workspace)
+        .layer(middleware::from_fn_with_state(app.clone(), local));
+    println!("Codr   {}", app.auth.launch_url(&app.host));
     // Let Tokio drop active playground jobs (including their process guards
     // and temporary directories) on Ctrl-C and normal service shutdown.
     #[cfg(unix)]

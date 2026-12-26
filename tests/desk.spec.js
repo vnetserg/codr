@@ -20,7 +20,7 @@ const hookCommand = JSON.parse(readFileSync(".codex/hooks.json")).hooks.UserProm
   .command;
 const owner = "simulated-thread",
   url = "http://127.0.0.1:14317";
-let dir, server;
+let dir, server, launchUrl;
 const env = { ...process.env, CODR_PORT: "14317", CODEX_THREAD_ID: owner };
 function cli(...args) {
   return JSON.parse(execFileSync(bridgePath, args, { cwd: dir, env }));
@@ -61,12 +61,15 @@ async function boot() {
     env: { ...env, TMPDIR: dir, PATH: nixPackage ? "" : env.PATH },
     stdio: ["ignore", "pipe", "inherit"],
   });
-  await Promise.race([
+  const [line] = await Promise.race([
     once(server.stdout, "data"),
     once(server, "exit").then(() => {
       throw Error("Server failed to start");
     }),
   ]);
+  launchUrl = line.toString().trim().split(/\s+/).at(-1);
+  expect(new URL(launchUrl).origin).toBe(url);
+  expect(new URL(launchUrl).searchParams.get("token")).toBeTruthy();
 }
 async function stop() {
   if (server?.exitCode === null && !server.signalCode) {
@@ -102,7 +105,8 @@ test.beforeEach(async ({ page }) => {
   });
   await boot();
   if (nixPackage) expect(existsSync(join(dir, "target"))).toBe(false);
-  await page.goto(url);
+  await page.goto(launchUrl);
+  expect(new URL(page.url()).search).toBe("");
   await ready(page);
 });
 test.afterEach(async () => {
@@ -139,6 +143,83 @@ async function arrow(page, label) {
   await page.keyboard.insertText(label);
   await page.keyboard.press("Escape");
 }
+test("the launch URL grants access until restart and invalid browser credentials return errors", async ({
+  page,
+  browser,
+  request,
+}) => {
+  const firstUrl = launchUrl;
+  const workspace = page.url();
+  const exchange = await page.request.get(firstUrl, { maxRedirects: 0 });
+  expect(exchange.status()).toBe(303);
+  expect(exchange.headers()["referrer-policy"]).toBe("no-referrer");
+  expect(exchange.headers()["cache-control"]).toBe("no-store");
+  expect(exchange.headers().location).toBe(new URL(workspace).pathname);
+  const session = (await page.context().cookies(workspace)).find((c) => c.name.startsWith("codr_"));
+  expect(session).toMatchObject({
+    httpOnly: true,
+    sameSite: "Strict",
+    path: new URL(workspace).pathname,
+  });
+  expect(session.value).not.toBe(new URL(firstUrl).searchParams.get("token"));
+  const cookie = { Cookie: `${session.name}=${session.value}` };
+  const reader = await browser.newPage();
+  try {
+    for (const address of [url, url + "/?token=wrong", workspace]) {
+      expect((await reader.goto(address)).status()).toBe(401);
+      await expect(reader.locator("body")).toContainText("requires authentication");
+      await expect(reader.locator("#main")).toHaveCount(0);
+    }
+    expect(await reader.context().cookies()).toEqual([]);
+    expect((await request.get(workspace + "web_bg.wasm")).status()).toBe(401);
+    await expect(page.locator(".status")).toHaveText("Connected");
+
+    await page.goto("about:blank");
+    await expect.poll(() => cli("doctor").editor_ready).toBe(false);
+    await reader.goto(firstUrl);
+    await ready(reader);
+    await stop();
+    await boot();
+    await expect(reader.getByRole("alert")).toContainText("Session expired");
+    await expect(button(reader, "Run")).toBeDisabled();
+  } finally {
+    await reader.close();
+  }
+  expect(launchUrl === firstUrl).toBe(false);
+  expect((await request.get(firstUrl)).status()).toBe(401);
+  expect((await request.get(workspace, { headers: cookie })).status()).toBe(401);
+  expect(cli("doctor").editor_ready).toBe(false);
+  await page.goto(launchUrl);
+  await ready(page);
+  expect((await request.get(page.url(), { headers: cookie })).status()).toBe(401);
+  await page.reload();
+  await ready(page);
+});
+
+test("the server rejects direct unauthenticated WebSocket upgrades before any commands", async ({
+  page,
+  request,
+}) => {
+  const socket = page.url() + "ws";
+  await page.goto("about:blank");
+  await expect.poll(() => cli("doctor").editor_ready).toBe(false);
+  const headers = {
+    Connection: "Upgrade",
+    Upgrade: "websocket",
+    "Sec-WebSocket-Version": "13",
+    "Sec-WebSocket-Key": Buffer.alloc(16).toString("base64"),
+    Origin: url,
+  };
+  for (const address of [url + "/ws", socket, socket + "?token=wrong"]) {
+    expect((await request.get(address, { headers })).status()).toBe(401);
+  }
+  const forged = { ...headers, Cookie: "codr_14317=invalid" };
+  expect((await request.get(socket, { headers: forged })).status()).toBe(401);
+  const foreign = { ...headers, Origin: "https://another.invalid" };
+  expect((await page.request.get(socket, { headers: foreign })).status()).toBe(403);
+  expect(cli("doctor").editor_ready).toBe(false);
+});
+
 test("bridge launcher prefers the running package and ignores invalid or stale hints", async () => {
   const cargo = join(dir, "target/release/bridge");
   const hint = join(dir, ".codr/bridge-path");
@@ -175,7 +256,7 @@ test("both live panes, exact text, thread isolation, restart and duplicates", as
   expect(hook("private-marker", randomUUID(), "other")).toBeNull();
   await page.screenshot({ path: "target/desk.png" });
   const tab = await context.newPage();
-  await tab.goto(url);
+  await tab.goto(page.url());
   await expect(tab.getByText(/another tab/i)).toBeVisible();
   expect(await tab.locator(".cm-editor").count()).toBe(0);
   await tab.close();
@@ -203,6 +284,7 @@ test("both live panes, exact text, thread isolation, restart and duplicates", as
   await stop();
   await expect(page.getByText("Offline", { exact: true })).toBeVisible();
   await boot();
+  await page.goto(launchUrl);
   await ready(page);
   const c = snap();
   expect(c.code).toBe(code);
@@ -420,7 +502,7 @@ test("legacy buffers reopen as plain text with no execution controls", async ({ 
   Object.assign(saved.document.work, { code, language: "go" });
   writeFileSync(file, JSON.stringify(saved));
   await boot();
-  await page.goto(url);
+  await page.goto(launchUrl);
   await ready(page);
   await expect(page.getByLabel("Language", { exact: true })).toHaveValue("text");
   await expect(button(page, "Run")).toHaveCount(0);
@@ -581,9 +663,10 @@ test("tab reload and server shutdown clean up Rust runs without replaying them",
   await expect(button(page, "Run")).toBeDisabled();
   await expect.poll(() => existsSync(second)).toBe(false);
   await boot();
+  await page.goto(launchUrl);
   await ready(page);
   await expect(button(page, "Run")).toBeEnabled();
-  await expect(output).toContainText("Connection lost");
+  await expect(output).toHaveCount(0);
 });
 
 async function delayExport(page, ms) {
@@ -675,7 +758,7 @@ test("offline reload recovers unsynced text and skill fallback uses real thread 
   await type(page, "edit offline");
   await expect(page.locator(".save")).toHaveText("Unsynced");
   await boot();
-  await page.reload();
+  await page.goto(launchUrl);
   await ready(page);
   const snapshot = cli("snapshot").snapshot;
   expect(readFileSync(join(dir, ".codr/snapshots", snapshot.snapshot_id, "code.txt"), "utf8")).toBe(
@@ -747,7 +830,7 @@ test("rejects foreign origin, unknown thread, and keeps Vim focused past zero", 
   expect(
     (await request.get(url + "/ws", { headers: { Origin: "https://another.invalid" } })).status(),
   ).toBe(403);
-  expect((await request.get(url + "/.codr/work.json")).status()).toBe(404);
+  expect((await page.request.get(page.url() + ".codr/work.json")).status()).toBe(404);
   await page.setViewportSize({ width: 1152, height: 720 });
   await editor(page).click();
   await page.keyboard.press("i");
@@ -822,7 +905,7 @@ test("solo timer supports presets, pause across restart, reset and custom expiry
   await expect(button(page, "Resume timer")).toBeDisabled();
   await expect(button(page, "Reset timer")).toBeDisabled();
   await boot();
-  await page.reload();
+  await page.goto(launchUrl);
   await ready(page);
   await expect(button(page, "Resume timer")).toBeVisible();
   await page.waitForTimeout(1100);

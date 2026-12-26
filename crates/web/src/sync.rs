@@ -128,12 +128,11 @@ impl Client {
     }
 
     async fn connect(&mut self) -> Result<(), ()> {
-        let host = web_sys::window()
-            .unwrap()
-            .location()
-            .host()
-            .map_err(|_| ())?;
-        let mut ws = WebSocket::open(&format!("ws://{host}/ws")).map_err(|_| ())?;
+        let location = web_sys::window().unwrap().location();
+        let host = location.host().map_err(|_| ())?;
+        let path = location.pathname().map_err(|_| ())?;
+        let (base, _) = path.rsplit_once('/').ok_or(())?;
+        let mut ws = WebSocket::open(&format!("ws://{host}{base}/ws")).map_err(|_| ())?;
         let (outbox, mut outgoing) = futures_channel::mpsc::unbounded();
         let mut pending = None;
         let mut autosave = IntervalStream::new(220).fuse();
@@ -151,7 +150,7 @@ impl Client {
                 },
                 _=autosave.next()=>{
                     if js_sys::Date::now()-heard>6000.0{return Err(());}
-                    if self.widgets.is_some() && *self.ui.dirty.peek(){
+                    if self.ui.outbox.peek().is_some() && *self.ui.dirty.peek(){
                         send(&mut ws,FromBrowser::Save(self.flush()?)).await?;
                     }
                     continue;
@@ -245,7 +244,7 @@ pub async fn run(ui: Ui) {
         local: None,
         widgets: None,
     };
-    loop {
+    'connections: loop {
         let retry = client.connect().await.is_err();
         client.ui.outbox.set(None);
         client.ui.interrupt_run();
@@ -255,7 +254,21 @@ pub async fn run(ui: Ui) {
         if client.widgets.is_some() {
             let _ = client.flush();
         }
-        TimeoutFuture::new(650).await;
+        // A failed WebSocket handshake hides its HTTP status. Check the page
+        // before retrying so a revoked session doesn't reconnect forever.
+        loop {
+            TimeoutFuture::new(650).await;
+            if let Ok(response) = gloo_net::http::Request::get("./").send().await {
+                if matches!(response.status(), 401 | 403) {
+                    client
+                        .ui
+                        .blocked
+                        .set("Session expired. Open the new link printed by the server.");
+                    break 'connections;
+                }
+                break;
+            }
+        }
     }
     // Keep editors alive so even conflicting work can be copied out.
     std::future::pending::<()>().await;
