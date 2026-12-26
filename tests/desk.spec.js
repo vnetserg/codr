@@ -345,6 +345,27 @@ test("Nord keeps both carets legible and preserves the saved board colors", asyn
   expect(snap().scene.appState.viewBackgroundColor).toBe("#ffffff");
 });
 
+test("Rust operators render as separate characters in source and output", async ({ page }) => {
+  await type(page, `fn main() {
+    match 42 {
+        n if n == 42 => println!("n == 42 => true"),
+        _ => unreachable!(),
+    }
+}`);
+  await button(page, "Run").click();
+  const stdout = page.locator(".transcript pre");
+  await expect(stdout).toHaveText("n == 42 => true", { timeout: 15000 });
+  await page.evaluate(() => document.fonts.ready);
+  for (const line of [editor(page).locator(".cm-line").nth(2), stdout]) {
+    // Compare the rendered glyphs, since ligatures leave the text itself unchanged.
+    const actual = await line.screenshot();
+    const separate = await line.screenshot({
+      style: '* { font-feature-settings: "calt" 0, "liga" 0, "clig" 0 !important }',
+    });
+    expect(actual.equals(separate), line.toString()).toBe(true);
+  }
+});
+
 test("autosave keeps the connected header quiet", async ({ page }) => {
   await type(page, "autosaved");
   await expect.poll(() => savedWork().code).toBe("autosaved");

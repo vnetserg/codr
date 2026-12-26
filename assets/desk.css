@@ -705,6 +705,10 @@ main.Code {
     14px/1.65 Mono,
     monospace;
 }
+#code .cm-content,
+.transcript {
+  font-variant-ligatures: none;
+}
 #code .cm-content {
   --line-inset: 10px;
   padding: 13px 0;
