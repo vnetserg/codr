@@ -1,0 +1,8 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+wasm-bindgen-cli-support = "=0.2.131"

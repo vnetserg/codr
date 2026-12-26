@@ -1,0 +1,5 @@
+interface:
+  display_name: Mock interview
+  short_description: Conduct a prompt-driven interview using the local Codr desk
+policy:
+  allow_implicit_invocation: false

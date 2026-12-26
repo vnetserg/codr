@@ -1,0 +1,225 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+pub use uuid::Uuid as Id;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Idle,
+    Running,
+    Expired,
+    Closed,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Session {
+    pub id: Id,
+    pub started_utc_ms: i64,
+    pub deadline_utc_ms: i64,
+    pub closed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Clock {
+    pub session: Option<Session>,
+    pub observed_utc_ms: i64,
+    pub elapsed_ms: i64,
+    pub remaining_ms: i64,
+    pub state: Phase,
+}
+
+impl Clock {
+    pub fn at(session: Option<&Session>, now: i64) -> Self {
+        let mut clock = Self {
+            session: session.copied(),
+            observed_utc_ms: now,
+            elapsed_ms: 0,
+            remaining_ms: 0,
+            state: Phase::Idle,
+        };
+        if let Some(s) = session {
+            clock.elapsed_ms = (now - s.started_utc_ms).max(0);
+            clock.remaining_ms = (s.deadline_utc_ms - now).max(0);
+            clock.state = if s.closed {
+                Phase::Closed
+            } else if clock.remaining_ms == 0 {
+                Phase::Expired
+            } else {
+                Phase::Running
+            };
+        }
+        clock
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Rust,
+    Go,
+    Text,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Work {
+    pub code: String,
+    pub language: Language,
+    pub scene: Value,
+}
+impl Default for Work {
+    fn default() -> Self {
+        Self {
+            code: String::new(),
+            language: Language::Rust,
+            scene: json!({"type":"excalidraw","version":2,"elements":[],"appState":{"viewBackgroundColor":"#ffffff"},"files":{}}),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revision {
+    pub code: u64,
+    pub board: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Document {
+    pub rev: Revision,
+    pub work: Work,
+}
+
+impl Document {
+    pub fn follows(&self, prev: &Self) -> bool {
+        let valid = |new, old, same| new > old || (new == old && same);
+        valid(
+            self.rev.board,
+            prev.rev.board,
+            self.work.scene == prev.work.scene,
+        ) && valid(
+            self.rev.code,
+            prev.rev.code,
+            self.work.code == prev.work.code && self.work.language == prev.work.language,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Stamp {
+    pub rev: Revision,
+    pub utc_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Ticket {
+    pub request_id: Id,
+    pub session_id: Id,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum ToBrowser {
+    Hello {
+        workspace: Id,
+        document: Document,
+    },
+    Tick {
+        clock: Clock,
+        last_capture: Option<Stamp>,
+    },
+    Ack(Revision),
+    Capture(Ticket),
+    Render(Ticket),
+    Duplicate,
+    Conflict,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum FromBrowser {
+    Ready,
+    Save(Document),
+    Freeze(Ticket, Document),
+    Rendered(Ticket, Revision, String),
+    Failed(Ticket),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Request {
+    pub sent_utc_ms: i64,
+    pub command: Command,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Command {
+    Doctor,
+    Launch { owner: Id, key: Id },
+    Start { handle: Id, duration_seconds: i64 },
+    Snapshot { owner: Id, turn: Id },
+    Finish { owner: Id, session_id: Id },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Freshness {
+    Fresh,
+    Disconnected,
+    Timeout,
+    ExportFailed,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub snapshot_id: Id,
+    pub submitted_utc_ms: i64,
+    pub submitted_state: Phase,
+    pub clock: Clock,
+    pub last_saved: Stamp,
+    pub language: Language,
+    pub freshness: Freshness,
+    pub has_png: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Fault {
+    Offline,
+    Invalid,
+    NotReady,
+    Busy,
+    WrongThread,
+    InvalidHandle,
+    StillRunning,
+    Storage,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum Reply {
+    Status {
+        clock: Clock,
+        editor_ready: bool,
+        last_saved: Stamp,
+        last_capture: Option<Stamp>,
+    },
+    Launch {
+        handle: Id,
+    },
+    Started {
+        clock: Clock,
+    },
+    Snapshot {
+        snapshot: Snapshot,
+    },
+    Finished {
+        clock: Clock,
+        closed_now: bool,
+    },
+    Error {
+        error: Fault,
+    },
+}
+
+impl From<Fault> for Reply {
+    fn from(error: Fault) -> Self {
+        Self::Error { error }
+    }
+}

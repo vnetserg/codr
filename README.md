@@ -1,0 +1,77 @@
+# Codr
+
+Open a local Excalidraw board and Vim-enabled CodeMirror pad. Conduct the interview in a **local Codex chat in this checkout** using your existing subscription. The browser has no microphone, chat, model, or code runner. The app works offline after setup. Codex still needs its usual connection.
+
+## Build once
+
+From the Git root on macOS, use stable Rust with Cargo, the `wasm32-unknown-unknown` target, Git, and Node with npm. Tested with Rust/Cargo 1.100.1, Node 24, npm 11 and Google Chrome. Run `rustup target list --installed` to check the WASM target. If missing, add it to your stable toolchain with `rustup target add wasm32-unknown-unknown --toolchain stable`.
+
+```sh
+npm ci
+cargo run --locked --release -p xtask
+```
+
+The build pins the Rust and npm dependency trees. It runs Cargo for both targets, links the matching wasm-bindgen tooling directly and bundles the widgets, CSS and fonts with esbuild. No global Dioxus CLI, wasm-bindgen CLI or npm tools are needed. Rebuild after changing source. The runtime uses only `target/release/server`, its sibling `site/` and the separate Codex `bridge` binary.
+
+## Start
+
+From the root in Terminal, run one command and leave it running.
+
+```sh
+./target/release/server
+```
+
+Open [127.0.0.1:4317](http://127.0.0.1:4317) in one tab. Wait for **Connected** and **Idle** on a new workspace. Switch layouts or drag the divider. Click the intended pane before using shortcuts. In the pad press `i` to insert and Escape for normal mode. Use the language selector or switch Vim off without replacing your buffer.
+
+## Review and use in Codex
+
+1. Open this Git checkout as a trusted local project. Review [the hook](.codex/hooks.json), [its implementation](crates/bridge/src/main.rs) and [the skill](.agents/skills/mock-interview/SKILL.md). The hook executes the already-built binary from the Git root for each submission. Rebuild from source you trust.
+2. In the desktop app select **Review hooks** in the composer or go to **Settings → Hooks**. Review and trust this project's synchronous `UserPromptSubmit` command if satisfied. Recheck after changes. Keep the standard workspace sandbox. See [OpenAI's hook reference](https://learn.chatgpt.com/docs/hooks) and [local skill discovery](https://learn.chatgpt.com/docs/build-skills).
+3. Start a **fresh local chat** here. Select `$mock-interview` in the composer and send `Start mock interview` on its own first line after the mention, followed by the entire Markdown brief in that same message. Use one mention. Copy either complete [system design prompt](examples/design.md) or [Rust prompt](examples/rust.md) for a full round. If you omit the total duration, Codex should ask before starting.
+4. Dictate or type in Codex, review the transcription and press Send. There is no browser Start button. The brief controls the interview. **Last captured** means the server published a fresh copy. Only a tool read or image inspection can establish what Codex actually examined.
+
+The installed app runtime `0.180.0-alpha.5.1` reported hooks enabled. Its `skills/list` and `hooks/list` returned this repository skill and synchronous hook. The hook was **untrusted** at verification. No live interview, trust change or subscription request was performed.
+
+## One-minute desktop smoke test
+
+With the server running and the tab connected, send this as one message in a new local chat.
+
+```text
+$mock-interview Start mock interview
+Run a 60-second interview. Ask me to design a counter for unique riders boarding a ferry. On my next reply, briefly identify one label and one code identifier you actually inspected. Evaluate whether I define uniqueness clearly. Keep the evaluation private until I ask for feedback.
+```
+
+* Check for one countdown and an opening question. Draw an arrow, double-click it to label it `pier`, type `let boarding = 0;` in insert mode and hide either pane. Immediately send “Here is my first idea.” Verify the capture time, both revisions and Codex's observations.
+* Wait silently for **Time’s up**. There should be no Codex turn. Edit both artifacts, then send “Please give me feedback now.” Expect one closing and feedback together, without another question.
+* Edit again, wait for **Saved**, reload and ask for feedback on the revision. The clock stays at zero and the closing should not repeat. Close the tab and send another reply to check the stale-state disclosure.
+
+## How it works
+
+* Dioxus owns the page, timer and WebSocket. [The adapter](assets/widgets.js) mounts React only for Excalidraw and creates CodeMirror directly. Both containers stay mounted. The build removes the pinned Excalidraw font CDN fallback and maps its legacy unload listener to pagehide.
+* Axum listens on IPv4 loopback, checks Host and Origin, grants one editing connection and serves only packaged assets. It persists UTC epoch milliseconds, measuring elapsed time monotonically between restarts. Expiry never generates a message. The hook records submission time before capture so a deadline crossed during rendering can be distinguished from an already-expired submission.
+* The Rust hook hashes the real session and turn IDs. It ignores unrelated submissions. A ten-minute launch handle binds the start to the originating chat and doubles as its idempotency key. A running timer cannot be replaced. After expiry, starting a new round changes the binding and retains the work. Finish closes once and keeps follow-ups bound.
+* The CLI exchanges atomic files in `.codr/inbox` so sandboxed commands need no network. Run `./target/release/bridge doctor` for JSON status. The skill uses `start HANDLE SECONDS`, `snapshot` and `finish SESSION_UUID`. Without hook context it discloses degraded mode and uses `launch` or `snapshot` with the thread identity exposed by Codex. Never set another thread's ID. A new start waits up to five seconds for the editor, capture up to four seconds, CLI requests eight seconds and the hook twelve.
+* Each turn requests a synchronous copy of both widgets, including referenced files. Rust flushes it separately from ordinary 220 ms autosaves and pins its revisions while the full scene renders. Matching board revisions can reuse a PNG. A late export cannot replace another turn. Each immutable `.codr/snapshots/UUID/` contains `meta.json`, `code.txt`, `summary.json`, `scene.excalidraw` and, when available, `board.png`. A timeout, disconnect or failed export is marked explicitly. Saved evidence can miss unsynced edits.
+* The brief and transcript stay in Codex. Source and drawings remain in plaintext on disk and enter Codex context when inspected. Treat the local OS account and checkout as trusted. Snapshots accumulate until archived or removed. Browser storage holds pending edits while awaiting acknowledgment. Large scenes can exceed browser storage, the 32 MiB WebSocket limit or the export timeout. PNGs are capped at 4096 pixels on their longest edge.
+
+## Troubleshooting and removal
+
+* If the skill or hook is absent, reopen this checkout in a fresh **local** chat, check project trust, hook review and the built binary. Cloud orchestration or managed policy can prevent local command hooks. With no usable thread identity or backend, stop and restore the connection. Do not disable sandboxing.
+* If `doctor` reports `offline`, run the server from the same Git root. If `editor_ready` is false, open the exact URL above. Close a duplicate tab and reload the tab you want to use. Keep an unsynced tab open until reconnection. On conflict, copy the work before reloading. Use `CODR_PORT=4318 ./target/release/server` and the matching URL if the port is occupied.
+* For a **clean reset**, first wait for Saved, close the tab and stop the server with Ctrl-C. From the root run `mv .codr "../codr-backup-$(date +%Y%m%d-%H%M%S)"` and restart. This archives the binding, deadline, work and snapshots together. A fresh workspace ignores old browser drafts. Restore by stopping again and moving the backup back to `.codr` with no existing directory there.
+* To remove the integration, disable the project hook in Settings, stop the server and remove `.codex/hooks.json` and `.agents/skills/mock-interview/`. Reopen the project. To uninstall everything, archive work first, delete this dedicated checkout including generated `target/`, `node_modules/` and `.codr/`, then clear site data for the loopback origin. No global configuration is required.
+
+## Verification
+
+Run the following from the root with npm dependencies installed and Chrome available. The xtask includes both native release builds and the WASM release build.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked -p web --target wasm32-unknown-unknown -- -D warnings
+cargo test --locked
+cargo run --locked --release -p xtask
+npm test
+```
+
+Playwright uses the packaged app, real keyboard and canvas input, a separate server on port 14317 and isolated Git directories under `target/`. It simulates Codex hook stdin and CLI operations, including finish. It checks files, revisions, timing, isolation, recovery and browser behavior. The smoke test above verifies actual model inspection, conversational pacing and feedback.

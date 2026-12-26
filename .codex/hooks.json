@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && cd \"$root\" && exec \"$root/target/release/bridge\" hook",
+            "timeout": 12
+          }
+        ]
+      }
+    ]
+  }
+}

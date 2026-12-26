@@ -1,0 +1,18 @@
+[package]
+name = "web"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+protocol.workspace = true
+dioxus = { version = "0.7", default-features = false, features = ["web", "macro", "html", "signals", "hooks", "launch"] }
+wasm-bindgen = "=0.2.131"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = {version = "0.3", features = ["Window", "Location", "Storage", "Document", "Element", "HtmlElement", "Performance"]}
+gloo-timers = { version = "0.3", features = ["futures"] }
+gloo-net = {version = "0.6", default-features = false, features = ["websocket"]}
+futures-util = {version = "0.3",features=["sink"]}
+futures-channel = "0.3"

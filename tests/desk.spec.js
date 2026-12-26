@@ -1,0 +1,445 @@
+import { test, expect } from "@playwright/test";
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync, mkdtempSync, mkdirSync, symlinkSync, existsSync } from "node:fs";
+import { resolve, join } from "node:path";
+import { randomUUID } from "node:crypto";
+
+const binaries = resolve("target/release");
+const hookCommand = JSON.parse(readFileSync(".codex/hooks.json")).hooks.UserPromptSubmit[0].hooks[0]
+  .command;
+const owner = "simulated-thread",
+  url = "http://127.0.0.1:14317";
+let dir, server;
+const env = { ...process.env, CODR_PORT: "14317", CODEX_THREAD_ID: owner };
+function cli(...args) {
+  return JSON.parse(execFileSync(join(binaries, "bridge"), args, { cwd: dir, env }));
+}
+function hook(prompt, turn_id = randomUUID(), session_id = owner) {
+  const input = { hook_event_name: "UserPromptSubmit", session_id, turn_id, prompt, cwd: dir };
+  const text = execFileSync("/bin/sh", ["-c", hookCommand], {
+    cwd: join(dir, "sub"),
+    env,
+    input: JSON.stringify(input),
+  }).toString();
+  if (!text) return null;
+  expect(text).not.toContain("private-marker");
+  const out = JSON.parse(text).hookSpecificOutput;
+  expect(out.hookEventName).toBe("UserPromptSubmit");
+  return JSON.parse(out.additionalContext.match(/^Codr (\{.*\}) /)[1]);
+}
+const design = readFileSync("examples/design.md", "utf8");
+const coding = readFileSync("examples/rust.md", "utf8");
+const launch = () => hook(design + "\nprivate-marker").handle;
+function snap(turn, prompt = "dictated reply") {
+  const { snapshot } = hook(prompt, turn);
+  const path = join(dir, ".codr/snapshots", snapshot.snapshot_id);
+  const read = (name) => readFileSync(join(path, name), "utf8");
+  expect(JSON.parse(read("meta.json"))).toEqual(snapshot);
+  return {
+    ...snapshot,
+    code: read("code.txt"),
+    summary: JSON.parse(read("summary.json")),
+    scene: JSON.parse(read("scene.excalidraw")),
+    png: join(path, "board.png"),
+  };
+}
+async function boot() {
+  server = spawn(join(binaries, "server"), [], { cwd: dir, env, stdio: ["ignore", "pipe", "inherit"] });
+  await Promise.race([
+    once(server.stdout, "data"),
+    once(server, "exit").then(() => {
+      throw Error("Server failed to start");
+    }),
+  ]);
+}
+async function stop() {
+  if (server?.exitCode === null && !server.signalCode) {
+    server.kill();
+    await once(server, "exit");
+  }
+}
+let external, errors;
+test.beforeEach(async ({ page }) => {
+  dir = mkdtempSync(resolve("target/interview test "));
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  mkdirSync(join(dir, "sub"));
+  mkdirSync(join(dir, "target"));
+  symlinkSync(binaries, join(dir, "target/release"));
+  external = [];
+  errors = [];
+  page.on("pageerror", (e) => {
+    errors.push(e.message);
+    console.error(e.message);
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error") {
+      errors.push(m.text().slice(0, 250));
+      console.error(m.text().slice(0, 250));
+    }
+  });
+  page.on("request", (r) => {
+    if (/^https?:/.test(r.url()) && !r.url().startsWith(url + "/")) external.push(r.url());
+  });
+  await boot();
+  await page.goto(url);
+  await ready(page);
+});
+test.afterEach(async () => {
+  await stop();
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+});
+async function ready(page) {
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible({ timeout: 12000 });
+  expect(cli("doctor").editor_ready).toBe(true);
+}
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const editor = (page) => page.locator("#code .cm-content");
+async function type(page, text) {
+  await editor(page).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("A");
+  await page.keyboard.insertText(text);
+  await page.keyboard.press("Escape");
+}
+async function arrow(page, label) {
+  const canvas = page.locator("#board canvas.excalidraw__canvas.interactive");
+  const box = await canvas.boundingBox();
+  const x = box.x + box.width * 0.36,
+    y = box.y + box.height * 0.52;
+  await page.mouse.click(x, y);
+  await page.keyboard.press("a");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 180, y - 45, { steps: 10 });
+  await page.mouse.up();
+  await page.mouse.dblclick(x + 90, y - 23);
+  await page.locator("#board textarea").last().waitFor();
+  await page.keyboard.insertText(label);
+  await page.keyboard.press("Escape");
+}
+test("both live panes, exact text, thread isolation, restart and duplicates", async ({
+  page,
+  context,
+}) => {
+  expect(cli("doctor").clock.state).toBe("idle");
+  expect(hook("Discuss Start mock interview")).toBeNull();
+  const h = launch();
+  const first = cli("start", h, "120").clock.session;
+  expect(cli("start", h, "60").clock.session).toEqual(first);
+  expect(hook("private-marker", randomUUID(), "other")).toBeNull();
+  await page.screenshot({ path: "target/desk.png" });
+  const tab = await context.newPage();
+  await tab.goto(url);
+  await expect(tab.getByText(/another tab/i)).toBeVisible();
+  expect(await tab.locator(".cm-editor").count()).toBe(0);
+  await tab.close();
+  await arrow(page, "private-marker");
+  await button(page, "Code").click();
+  const code = "fn main() { /* private-marker */ }  \n\n";
+  await type(page, code);
+  const t = randomUUID(),
+    a = snap(t);
+  expect(a.freshness).toBe("fresh");
+  expect(a.clock.session).toEqual(first);
+  expect(a.code).toBe(code);
+  expect(a.summary.some((e) => e.type === "arrow")).toBe(true);
+  expect(a.summary.some((e) => e.text === "private-marker")).toBe(true);
+  expect(a.has_png).toBe(true);
+  expect(snap(t).snapshot_id).toBe(a.snapshot_id);
+  await page.screenshot({ path: "target/code.png" });
+  await button(page, "Board").click();
+  const b = snap();
+  expect(b.code).toBe(code);
+  expect(b.last_saved.rev).toEqual(a.last_saved.rev);
+  expect(readFileSync(b.png)).toEqual(readFileSync(a.png));
+  await page.reload();
+  await ready(page);
+  await stop();
+  await expect(page.getByText("Offline", { exact: true })).toBeVisible();
+  await boot();
+  await ready(page);
+  const c = snap();
+  expect(c.code).toBe(code);
+  expect(c.clock.session).toEqual(first);
+  expect(c.summary.find((e) => e.type === "text").text).toBe("private-marker");
+});
+
+test("Vim editing and undo history survive resizing, background ticks and focus changes", async ({
+  page,
+}) => {
+  cli("start", launch(), "90");
+  await editor(page).click();
+  const kb = page.keyboard;
+  const mode = page.locator(".mode");
+  await kb.press("i");
+  await expect(mode).toHaveText("insert");
+  await kb.type("alpha beta gamma");
+  await kb.press("Escape");
+  await expect(mode).toHaveText("normal");
+  await kb.type("0w");
+  await kb.press("v");
+  await expect(mode).toHaveText("visual");
+  await kb.type("ed");
+  expect(snap().code).toBe("alpha  gamma");
+  await kb.press("u");
+  expect(snap().code).toBe("alpha beta gamma");
+  await kb.press("Control+r");
+  expect(snap().code).toBe("alpha  gamma");
+  await kb.press("u");
+  await kb.type("/gamma");
+  await kb.press("Enter");
+  await kb.type("dw");
+  const after = snap();
+  expect(after.code).toBe("alpha beta ");
+  expect(after.summary).toEqual([]);
+  const divider = page.getByRole("separator", { name: "Resize panels" });
+  const rect = await divider.boundingBox();
+  await page.mouse.move(rect.x + 4, rect.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(rect.x - 120, rect.y + 50, { steps: 10 });
+  await page.mouse.up();
+  expect((await divider.boundingBox()).x).toBeLessThan(rect.x - 80);
+  const original = await editor(page).elementHandle();
+  const cdp = await page.context().newCDPSession(page);
+  async function keyboardListeners() {
+    const totals = [];
+    for (const expression of ["window", "document", "document.querySelector('#code .cm-content')"]) {
+      const { result } = await cdp.send("Runtime.evaluate", { expression });
+      const { listeners } = await cdp.send("DOMDebugger.getEventListeners", {
+        objectId: result.objectId,
+      });
+      totals.push(listeners.filter((e) => e.type.startsWith("key")).length);
+    }
+    return totals;
+  }
+  const listeners = await keyboardListeners();
+  for (let i = 0; i < 4; i++) for (const p of ["Code", "Board", "Split"]) await button(page, p).click();
+  expect(await original.evaluate((e) => e.isConnected)).toBe(true);
+  expect(await keyboardListeners()).toEqual(listeners);
+  await expect(editor(page)).toHaveCount(1);
+  await expect(page.locator("#board canvas.interactive")).toHaveCount(1);
+  await arrow(page, "channel");
+  expect(snap().code).toBe("alpha beta ");
+  await editor(page).click();
+  await kb.press("u");
+  expect(snap().code).toBe("alpha beta gamma");
+  await page.getByRole("switch", { name: "Vim" }).click();
+  await kb.type("v");
+  expect(snap().code).toContain("v");
+  await page.getByLabel("Language", { exact: true }).selectOption("go");
+  expect(snap().language).toBe("go");
+  await page.getByLabel("Language", { exact: true }).selectOption("text");
+  expect(snap().language).toBe("text");
+  await page.getByRole("switch", { name: "Vim" }).click();
+  await expect(mode).toHaveText("normal");
+});
+
+async function delayExport(page, ms) {
+  await page.evaluate((delay) => {
+    const original = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) {
+      HTMLCanvasElement.prototype.toBlob = original;
+      return original.call(this, (blob) => setTimeout(() => cb(blob), delay), ...rest);
+    };
+  }, ms);
+}
+
+test("late export, blank board and stale snapshot on disconnect", async ({ page }) => {
+  cli("start", launch(), "100");
+  await arrow(page, "old");
+  await delayExport(page, 5300);
+  const old = snap();
+  expect(old.freshness).toBe("timeout");
+  expect(old.has_png).toBe(false);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  const blank = snap();
+  expect(blank.summary).toEqual([]);
+  expect(blank.scene.elements).toEqual([]);
+  expect(blank.freshness).toBe("fresh");
+  expect(blank.has_png).toBe(true);
+  expect(readFileSync(blank.png).readUInt32BE(16)).toBe(480);
+  await page.waitForTimeout(1500);
+  expect(readFileSync(snap().png)).toEqual(readFileSync(blank.png));
+  expect(existsSync(old.png)).toBe(false);
+  await type(page, "saved");
+  const latest = snap();
+  await page.close();
+  await expect.poll(() => cli("doctor").editor_ready).toBe(false);
+  const stale = snap();
+  expect(stale.freshness).toBe("disconnected");
+  expect(stale.last_saved).toEqual(latest.last_saved);
+  expect(stale.code).toBe("saved");
+});
+
+test("expiry mid-capture, silent zero, later feedback, new prompt and owner", async ({ page }) => {
+  await arrow(page, "start");
+  await delayExport(page, 1400);
+  const { id } = cli("start", launch(), "1").clock.session;
+  const before = snap();
+  expect(before.submitted_state).toBe("running");
+  expect(before.clock.state).toBe("expired");
+  expect(before.clock.remaining_ms).toBe(0);
+  await expect(page.getByRole("timer")).toHaveText("Time’s up");
+  const idle = cli("doctor");
+  await page.waitForTimeout(650);
+  expect(cli("doctor").last_capture).toEqual(idle.last_capture);
+  await type(page, "after zero");
+  await button(page, "Board").click();
+  await arrow(page, "extra");
+  const wrap = snap(randomUUID(), "Please give me feedback now");
+  expect(wrap.submitted_state).toBe("expired");
+  expect(wrap.code).toBe("after zero");
+  expect(wrap.summary.some((e) => e.text === "extra")).toBe(true);
+  expect(cli("finish", id).closed_now).toBe(true);
+  expect(cli("finish", id).closed_now).toBe(false);
+  await button(page, "Split").click();
+  await type(page, " revised");
+  await arrow(page, "final");
+  await expect(page.locator(".save")).toHaveText("Saved");
+  await page.reload();
+  await ready(page);
+  const later = snap(randomUUID(), "Any more feedback?");
+  expect(later.submitted_state).toBe("closed");
+  expect(later.code).toBe("after zero revised");
+  expect(later.summary.some((e) => e.text === "final")).toBe(true);
+  expect(later.clock.remaining_ms).toBe(0);
+  const handle = hook(coding, randomUUID(), "second").handle;
+  const second = cli("start", handle, "60").clock.session;
+  expect(second.id).not.toBe(id);
+  expect(hook("unrelated")).toBeNull();
+  const fresh = hook("reply", randomUUID(), "second").snapshot;
+  expect(fresh.clock.session).toEqual(second);
+  expect(fresh.last_saved.rev).toEqual(later.last_saved.rev);
+});
+
+test("offline reload recovers unsynced text and skill fallback uses real thread environment", async ({
+  page,
+}) => {
+  const h = cli("launch").handle;
+  cli("start", h, "60");
+  await stop();
+  await expect(page.locator(".status")).toHaveText("Offline");
+  await type(page, "edit offline");
+  await expect(page.locator(".save")).toHaveText("Unsynced");
+  await boot();
+  await page.reload();
+  await ready(page);
+  const snapshot = cli("snapshot").snapshot;
+  expect(readFileSync(join(dir, ".codr/snapshots", snapshot.snapshot_id, "code.txt"), "utf8")).toBe(
+    "edit offline",
+  );
+  expect(snapshot.freshness).toBe("fresh");
+});
+
+test("capture bypasses pending saves and isolates edits made during PNG rendering", async ({
+  page,
+}) => {
+  cli("start", launch(), "90");
+  // Hold back ordinary saves only. Capture must serialize the live widgets itself.
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (!JSON.parse(data).Save) send.call(this, data);
+    };
+    window.releaseSaves = () => {
+      WebSocket.prototype.send = send;
+    };
+  });
+  const initial = cli("doctor").last_saved;
+  await type(page, "let a = 1;\n");
+  await button(page, "Board").click();
+  await arrow(page, "live");
+  expect(cli("doctor").last_saved).toEqual(initial);
+  const a = snap();
+  expect(a.code).toBe("let a = 1;\n");
+  expect(a.summary.some((e) => e.text === "live")).toBe(true);
+  await page.evaluate(() => window.releaseSaves());
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await arrow(page, "frozen");
+  await delayExport(page, 1300);
+  const child = spawn(join(binaries, "bridge"), ["snapshot"], { cwd: dir, env });
+  let response = "";
+  child.stdout.on("data", (data) => (response += data));
+  const exit = once(child, "exit");
+  await expect
+    .poll(() => cliSaved().document.work.scene.elements.some((e) => e.text === "frozen"))
+    .toBe(true);
+  await page.waitForTimeout(140);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await button(page, "Code").click();
+  await type(page, "new");
+  await exit;
+  const { snapshot } = JSON.parse(response);
+  expect(snapshot.freshness).toBe("fresh");
+  const path = join(dir, ".codr/snapshots", snapshot.snapshot_id);
+  expect(readFileSync(join(path, "code.txt"), "utf8")).toBe(a.code);
+  expect(JSON.parse(readFileSync(join(path, "summary.json"))).some((e) => e.text === "frozen")).toBe(
+    true,
+  );
+  const next = snap();
+  expect(next.code).toContain("new");
+  expect(next.summary).toEqual([]);
+  expect(next.last_saved.rev.board).toBeGreaterThan(snapshot.last_saved.rev.board);
+  function cliSaved() {
+    return JSON.parse(readFileSync(join(dir, ".codr/work.json")));
+  }
+});
+
+test("rejects foreign origin, unknown thread, and keeps Vim focused past zero", async ({
+  page,
+  request,
+}) => {
+  expect(
+    (await request.get(url + "/ws", { headers: { Origin: "https://another.invalid" } })).status(),
+  ).toBe(403);
+  expect((await request.get(url + "/.codr/work.json")).status()).toBe(404);
+  await page.setViewportSize({ width: 1152, height: 720 });
+  await editor(page).click();
+  await page.keyboard.press("i");
+  await page.keyboard.type("focus");
+  cli("start", launch(), "1");
+  await expect(page.getByRole("timer")).toHaveText("Time’s up");
+  expect(cli("doctor").last_capture).toBeNull();
+  await expect(page.locator(".mode")).toHaveText("insert");
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type(" retained");
+  await page.screenshot({ path: "target/expiry.png" });
+  const expired = snap();
+  expect(expired.code).toBe("focus retained");
+  expect(expired.submitted_state).toBe("expired");
+  const child = spawn(join(binaries, "bridge"), ["snapshot"], {
+    cwd: dir,
+    env: { ...env, CODEX_THREAD_ID: "unknown" },
+  });
+  let error = "";
+  child.stdout.on("data", (chunk) => (error += chunk));
+  await once(child, "exit");
+  expect(JSON.parse(error).error).toBe("wrong_thread");
+});
+
+test("unfinished label and offscreen arrow are included without a blur", async ({ page }) => {
+  cli("start", launch(), "90");
+  await button(page, "Board").click();
+  await arrow(page, "far");
+  const kb = page.keyboard;
+  await kb.press("Space");
+  await kb.down("Space");
+  await page.mouse.move(1100, 400);
+  await page.mouse.down();
+  await page.mouse.move(70, 400, { steps: 10 });
+  await page.mouse.up();
+  await kb.up("Space");
+  await page.mouse.dblclick(850, 420);
+  await page.locator("#board textarea").last().waitFor();
+  await kb.insertText("live draft");
+  const a = snap();
+  expect(a.summary.some((e) => e.text === "live draft")).toBe(true);
+  expect(a.summary.some((e) => e.text === "far")).toBe(true);
+  expect(readFileSync(a.png).readUInt32BE(16)).toBeGreaterThan(1800);
+  await expect(page.locator("#board textarea").last()).toBeFocused();
+});

@@ -1,0 +1,49 @@
+mod types;
+pub use types::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exact_boundary_and_restart() {
+        let session = Session {
+            id: Id::nil(),
+            started_utc_ms: 1000,
+            deadline_utc_ms: 2000,
+            closed: false,
+        };
+        let clock = |now| Clock::at(Some(&session), now);
+        assert_eq!(clock(999).elapsed_ms, 0);
+        assert_eq!(clock(1999).remaining_ms, 1);
+        assert_eq!(clock(2000).state, Phase::Expired);
+        assert_eq!(clock(3000).remaining_ms, 0);
+        assert_eq!(clock(3000).elapsed_ms, 2000);
+        assert_eq!(
+            Clock::at(
+                Some(&Session {
+                    closed: true,
+                    ..session
+                }),
+                3000
+            )
+            .state,
+            Phase::Closed
+        );
+        assert_eq!(Clock::at(None, 3000).state, Phase::Idle);
+    }
+
+    #[test]
+    fn revisions_cannot_go_back_or_mask_changes() {
+        let before = Document::default();
+        let mut edited = before.clone();
+        edited.work.code = "α\n\n".into();
+        assert!(!edited.follows(&before));
+        edited.rev.code = 1;
+        assert!(edited.follows(&before));
+        assert!(!before.follows(&edited));
+        edited.work.scene["elements"] = serde_json::json!([{"id":"one"}]);
+        assert!(!edited.follows(&before));
+        edited.rev.board = 1;
+        assert!(edited.follows(&before));
+    }
+}
