@@ -2,9 +2,7 @@
 
 > This project is 100% vibe-coded. Use it at your own risk.
 
-Codr is a local workspace for coding and system design interviews.
-Use the Rust editor and Excalidraw board side by side in your browser.
-Practice solo or have Codex interview you.
+Codr is a tool for AI-assisted interview practice. It supports coding excercises in Rust and system design problems.
 
 ## Start with Nix
 
