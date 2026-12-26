@@ -50,3 +50,14 @@ captures your code and board for Codex to review. When time runs out, send
 
 For longer examples, try the [Rust interview](examples/rust.md) or
 [system design interview](examples/design.md).
+
+## Screenshots
+
+This Rust example encodes numeric IDs in Base62 to generate short links.
+
+![Codr’s Rust editor showing the Base62 encoder and three short links from a successful run](docs/screenshots/rust.png)
+
+The board shows how the same service creates links, redirects visitors, and
+records clicks.
+
+![URL shortener design in Excalidraw with a Redis cache, Postgres storage, and a Kafka stream for click analytics](docs/screenshots/system-design.png)
