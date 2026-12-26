@@ -3,4 +3,6 @@
 /.codr/
 /test-results/
 /playwright-report/
+/result
+/result-*
 .DS_Store

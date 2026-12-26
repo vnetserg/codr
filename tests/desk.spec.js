@@ -5,7 +5,11 @@ import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, symlinkSync, exist
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
-const binaries = resolve("target/release");
+const nixPackage = process.env.CODR_TEST_PACKAGE;
+const serverPath = nixPackage ? resolve(nixPackage, "bin/codr") : resolve("target/release/server");
+const bridgePath = nixPackage
+  ? resolve(nixPackage, "bin/codr-bridge")
+  : resolve("target/release/bridge");
 const hookCommand = JSON.parse(readFileSync(".codex/hooks.json")).hooks.UserPromptSubmit[0].hooks[0]
   .command;
 const owner = "simulated-thread",
@@ -13,7 +17,7 @@ const owner = "simulated-thread",
 let dir, server;
 const env = { ...process.env, CODR_PORT: "14317", CODEX_THREAD_ID: owner };
 function cli(...args) {
-  return JSON.parse(execFileSync(join(binaries, "bridge"), args, { cwd: dir, env }));
+  return JSON.parse(execFileSync(bridgePath, args, { cwd: dir, env }));
 }
 function hook(prompt, turn_id = randomUUID(), session_id = owner) {
   const input = { hook_event_name: "UserPromptSubmit", session_id, turn_id, prompt, cwd: dir };
@@ -45,9 +49,10 @@ function snap(turn, prompt = "dictated reply") {
   };
 }
 async function boot() {
-  server = spawn(join(binaries, "server"), [], {
+  server = spawn(serverPath, [], {
     cwd: dir,
-    env: { ...env, TMPDIR: dir },
+    // The Nix launcher must supply the entire playground toolchain itself.
+    env: { ...env, TMPDIR: dir, PATH: nixPackage ? "" : env.PATH },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await Promise.race([
@@ -65,11 +70,12 @@ async function stop() {
 }
 let external, errors;
 test.beforeEach(async ({ page }) => {
+  mkdirSync("target", { recursive: true });
   dir = mkdtempSync(resolve("target/interview test "));
   execFileSync("git", ["init", "-q"], { cwd: dir });
   mkdirSync(join(dir, "sub"));
-  mkdirSync(join(dir, "target"));
-  symlinkSync(binaries, join(dir, "target/release"));
+  mkdirSync(join(dir, "target/release"), { recursive: true });
+  symlinkSync(bridgePath, join(dir, "target/release/bridge"));
   external = [];
   errors = [];
   page.on("pageerror", (e) => {
@@ -671,7 +677,7 @@ test("capture bypasses pending saves and isolates edits made during PNG renderin
   await page.keyboard.press("Backspace");
   await arrow(page, "frozen");
   await delayExport(page, 1300);
-  const child = spawn(join(binaries, "bridge"), ["snapshot"], { cwd: dir, env });
+  const child = spawn(bridgePath, ["snapshot"], { cwd: dir, env });
   let response = "";
   child.stdout.on("data", (data) => (response += data));
   const exit = once(child, "exit");
@@ -722,7 +728,7 @@ test("rejects foreign origin, unknown thread, and keeps Vim focused past zero", 
   const expired = snap();
   expect(expired.code).toBe("focus retained");
   expect(expired.submitted_state).toBe("expired");
-  const child = spawn(join(binaries, "bridge"), ["snapshot"], {
+  const child = spawn(bridgePath, ["snapshot"], {
     cwd: dir,
     env: { ...env, CODEX_THREAD_ID: "unknown" },
   });

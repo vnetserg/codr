@@ -2,7 +2,27 @@
 
 Open a local Excalidraw board and Vim-enabled CodeMirror pad. Practice solo with a timer and a local Rust playground, or conduct an interview in a **local Codex chat in this checkout** using your existing subscription. The app works offline after setup. Codex still needs its usual connection.
 
-## Build once
+## Start with Nix
+
+From the Git root with flakes enabled, run
+
+```sh
+nix run .
+```
+
+Open [127.0.0.1:4317](http://127.0.0.1:4317). The first run builds the server, bridge and browser assets. The launcher puts the flake's Rust toolchain and native linker first on the server's PATH. Run, Compile, Test and Format use that toolchain even if rustup is installed. On macOS the launcher also sets the Nix SDK path. The workspace stays in `.codr/` in your current directory.
+
+`nix build` creates `result/bin/codr` and `result/bin/codr-bridge`. For **Codex interviews**, place the packaged bridge at the path used by the project hook and skill. Repeat after updating the bridge. Solo practice needs only `nix run .`.
+
+```sh
+nix build
+mkdir -p target/release
+install -m 755 result/bin/codr-bridge target/release/bridge
+```
+
+Use `nix develop` for the same pinned Rust toolchain, including the WebAssembly target, rustfmt and Clippy, plus Node.js 24 and Git. The flake provides outputs for Apple Silicon macOS and x86-64 and ARM64 Linux.
+
+## Build and start with Cargo
 
 From the Git root on macOS, use stable Rust with Cargo, the `wasm32-unknown-unknown` target, Git, and Node with npm. Tested with Rust/Cargo 1.100.1, Node 24, npm 11 and Google Chrome. Run `rustup target list --installed` to check the WASM target. If missing, add it to your stable toolchain with `rustup target add wasm32-unknown-unknown --toolchain stable`.
 
@@ -11,15 +31,15 @@ npm ci
 cargo run --locked --release -p xtask
 ```
 
-The build pins the Rust and npm dependency trees. It runs Cargo for both targets, links the matching wasm-bindgen tooling directly and bundles the widgets, CSS and fonts with esbuild. No global Dioxus CLI, wasm-bindgen CLI or npm tools are needed. Rebuild after changing source. The runtime uses `target/release/server`, its sibling `site/` and the separate Codex `bridge` binary. Keep `rustc` and the native linker on the server's PATH for the playground.
-
-## Start
+The build pins the Rust and npm dependency trees. It runs Cargo for both targets, links the matching wasm-bindgen tooling directly and bundles the widgets, CSS and fonts with esbuild. No global Dioxus CLI, wasm-bindgen CLI or npm tools are needed. Rebuild after changing source. The runtime uses `target/release/server`, its sibling `site/` and the separate Codex `bridge` binary. Keep `rustc`, `rustfmt` and the native linker on the server's PATH for the playground.
 
 From the root in Terminal, run one command and leave it running.
 
 ```sh
 ./target/release/server
 ```
+
+## Using the workspace
 
 Open [127.0.0.1:4317](http://127.0.0.1:4317) in one tab. Wait for **Connected** and **Idle** on a new workspace. Switch layouts or drag the divider. Click the intended pane before using shortcuts. In the pad press `i` to insert and Escape for normal mode. Use the language selector or switch Vim off without replacing your buffer.
 
@@ -47,7 +67,7 @@ Tab and Shift+Tab indent and dedent. Rust uses four spaces and plain text uses t
 **Run only trusted code.** Compilation and execution use the server's local account and permissions, including access to files, environment variables and the network. Keep the server on loopback.
 
 * **Run** or **⌘+Enter** / **Ctrl+Enter** in the Rust editor compiles the current buffer and runs `fn main()`. Try `fn main() { println!("Hello!"); }`.
-* **Format** runs local `rustfmt` on the Rust buffer only when clicked. Saving and running leave the source untouched. Undo reverses formatting in one step. If parsing fails or you edit while formatting, the editor keeps your text. Install the formatter with `rustup component add rustfmt` if needed.
+* **Format** runs local `rustfmt` on the Rust buffer only when clicked. Saving and running leave the source untouched. Undo reverses formatting in one step. If parsing fails or you edit while formatting, the editor keeps your text. With rustup, install the formatter with `rustup component add rustfmt` if needed.
 * Open the arrow beside Run for **Compile** to build a library without executing it or requiring `main`, or **Test** to build and run `#[test]` functions.
 * The panel shows compiler diagnostics, stdout, stderr and the result. Click a compiler location to jump to the source. Editing the code marks the previous output as changed and disables stale links. **Stop** cancels the current action. Closing the tab also stops it. Output stays out of autosaves and Codex snapshots.
 * Each action uses a fresh temporary directory and the local Rust toolchain (2024 edition). Use a single file with the standard library. There is no Cargo dependency resolution or interactive stdin. Compilation has 30 seconds, execution and formatting each have 10 seconds, and each stage has a 128 KiB combined output limit.
@@ -91,6 +111,8 @@ Run a 60-second interview. Ask me to design a counter for unique riders boarding
 * To remove the integration, disable the project hook in Settings, stop the server and remove `.codex/hooks.json` and `.agents/skills/mock-interview/`. Reopen the project. To uninstall everything, archive work first, delete this dedicated checkout including generated `target/`, `node_modules/` and `.codr/`, then clear site data for the loopback origin. No global configuration is required.
 
 ## Verification
+
+`nix flake check` builds the package and runs the native tests. To test the Nix package in Chrome, run `nix build`, then `CODR_TEST_PACKAGE=./result npm test` with npm dependencies installed. This starts the server with an empty PATH to verify that the launcher supplies the playground tools.
 
 Run the following from the root with npm dependencies installed and Chrome available. The xtask includes both native release builds and the WASM release build.
 
