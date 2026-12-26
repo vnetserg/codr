@@ -288,11 +288,33 @@ main.Code {
     monospace;
 }
 #code .cm-content {
+  --line-inset: 10px;
   padding: 13px 0;
   caret-color: #144c42;
 }
 #code .cm-line {
-  padding: 0 10px;
+  padding: 0 var(--line-inset);
+}
+#code .cm-indent-markers::before {
+  left: var(--line-inset);
+  z-index: 0;
+}
+#code .cm-foldGutter span {
+  padding: 0 4px;
+  color: #748d84;
+}
+#code .cm-foldGutter span:hover {
+  color: var(--green);
+}
+#code .cm-foldPlaceholder {
+  background: var(--wash);
+  color: var(--green);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+#code .cm-selectionMatch {
+  background-color: #d2ede1;
+  border-radius: 2px;
 }
 #code .cm-gutters {
   padding-left: 9px;
@@ -305,7 +327,10 @@ main.Code {
 }
 #code .cm-activeLineGutter,
 #code .cm-activeLine {
-  background: #f5f8f7;
+  background-color: #205e520b;
+}
+#code .cm-focused .cm-selectionBackground {
+  background-color: #aedbca;
 }
 #code .cm-fat-cursor {
   background: var(--green);

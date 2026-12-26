@@ -23,6 +23,15 @@ From the root in Terminal, run one command and leave it running.
 
 Open [127.0.0.1:4317](http://127.0.0.1:4317) in one tab. Wait for **Connected** and **Idle** on a new workspace. Switch layouts or drag the divider. Click the intended pane before using shortcuts. In the pad press `i` to insert and Escape for normal mode. Use the language selector or switch Vim off without replacing your buffer.
 
+### Editing code
+
+Tab and Shift+Tab indent and dedent. Rust uses four spaces, Go uses tabs and plain text uses two spaces. Changing languages keeps existing whitespace intact. Autocomplete stays disabled.
+
+* Rust and Go pair `()`, `[]`, `{}` and double quotes as you type. Go also pairs single quotes and backticks. Rust leaves apostrophes and angle brackets alone for lifetimes and comparisons. Plain text leaves all delimiters alone.
+* Press Enter inside an empty brace pair to open an indented block. Backspace removes an empty pair. Type an automatically inserted closing character to move past it.
+* Select text to highlight other occurrences. To wrap a selection, type the opener with Vim off. In Vim Visual mode, press backslash followed by the opener, for example `\(` to wrap in parentheses. This keeps Vim's usual bracket motions available.
+* Follow the vertical guides to see nesting. Click a chevron beside a line number to fold or unfold a block. Captures always include folded code.
+
 ## Review and use in Codex
 
 1. Open this Git checkout as a trusted local project. Review [the hook](.codex/hooks.json), [its implementation](crates/bridge/src/main.rs) and [the skill](.agents/skills/mock-interview/SKILL.md). The hook executes the already-built binary from the Git root for each submission. Rebuild from source you trust.

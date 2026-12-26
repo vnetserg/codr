@@ -11,20 +11,60 @@ import {
   drawSelection,
 } from "@codemirror/view";
 import { history, defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { search, searchKeymap } from "@codemirror/search";
+import { closeBrackets, closeBracketsKeymap, insertBracket } from "@codemirror/autocomplete";
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import {
   bracketMatching,
+  foldGutter,
+  foldKeymap,
   indentOnInput,
+  indentUnit,
   syntaxHighlighting,
   defaultHighlightStyle,
 } from "@codemirror/language";
-import { vim, getCM } from "@replit/codemirror-vim";
-import { rust } from "@codemirror/lang-rust";
-import { go } from "@codemirror/lang-go";
+import { indentationMarkers } from "@replit/codemirror-indentation-markers";
+import { Vim, vim, getCM } from "@replit/codemirror-vim";
+import { rustLanguage } from "@codemirror/lang-rust";
+import { goLanguage } from "@codemirror/lang-go";
 
-const syntax = (name) => ({ rust, go, text: () => [] })[name]();
+// Keep the bracket keymap before the default Backspace binding and after Vim.
+const codeEditing = [
+  indentOnInput(),
+  indentationMarkers({ colors: { light: "#dce6e2", activeLight: "#a9c7bc" } }),
+  foldGutter(),
+  closeBrackets(),
+  keymap.of([...closeBracketsKeymap, ...foldKeymap]),
+];
+const languages = {
+  rust: [
+    rustLanguage,
+    // Apostrophes introduce lifetimes and labels. Keep Rust's string prefixes.
+    rustLanguage.data.of({
+      closeBrackets: { brackets: ["(", "[", "{", '"'], stringPrefixes: ["b", "r", "br"] },
+    }),
+    indentUnit.of("    "),
+    codeEditing,
+  ],
+  // Use only the parser and language data, without Go's completion sources.
+  go: [goLanguage, indentUnit.of("\t"), codeEditing],
+  text: [indentUnit.of("  ")],
+};
 const lang = new Compartment(),
   keys = new Compartment();
+
+// Register once across Vim toggles. Leave ordinary Visual-mode motions intact.
+Vim.defineAction("wrapSelection", (adapter, { selectedCharacter }) => {
+  const editor = adapter.cm6;
+  const { state } = editor;
+  const { main } = state.selection;
+  if (main.empty || !state.languageDataAt("closeBrackets", main.from).length) return;
+  const wrap = insertBracket(state, selectedCharacter);
+  if (!wrap) return;
+  Vim.exitVisualMode(adapter, false);
+  editor.dispatch({ changes: wrap.changes, selection: { anchor: main.from }, userEvent: "input.type" });
+});
+Vim.mapCommand("\\<character>", "action", "wrapSelection", {}, { context: "visual" });
+
 let board, root, view, language, notify, cm;
 const mode = (e) => notify("mode", e.mode);
 function watchVim() {
@@ -50,9 +90,9 @@ export function mount(json, callback) {
         drawSelection(),
         history(),
         search(),
+        highlightSelectionMatches(),
         bracketMatching(),
-        indentOnInput(),
-        lang.of(syntax(language)),
+        lang.of(languages[language]),
         syntaxHighlighting(defaultHighlightStyle),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
         EditorView.contentAttributes.of({ "aria-label": "Source code", spellcheck: "false" }),
@@ -107,7 +147,7 @@ export function mount(json, callback) {
   });
 }
 export function setLanguage(next) {
-  view.dispatch({ effects: lang.reconfigure(syntax(next)) });
+  view.dispatch({ effects: lang.reconfigure(languages[next]) });
   language = next;
   notify("edit", "");
 }

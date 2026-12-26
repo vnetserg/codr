@@ -236,6 +236,116 @@ test("Vim editing and undo history survive resizing, background ticks and focus 
   await expect(mode).toHaveText("normal");
 });
 
+for (const vim of [true, false]) {
+  test(`Rust pairs, lifetime syntax and four-space blocks with Vim ${vim ? "on" : "off"}`, async ({
+    page,
+  }) => {
+    cli("start", launch(), "90");
+    const kb = page.keyboard;
+    await editor(page).click();
+    if (vim) await kb.press("i");
+    else await page.getByRole("switch", { name: "Vim" }).click();
+
+    const signature = "fn pick<'a>(s: &'a str) {";
+    await kb.type(signature);
+    expect(snap().code).toBe(signature + "}");
+    await kb.press("Enter");
+    expect(snap().code).toBe(signature + "\n    \n}");
+    await kb.type("if ready {");
+    await kb.press("Enter");
+    await kb.type("print!(");
+    await kb.type("[");
+    expect(snap().code).toContain("        print!([])");
+    await kb.press("Backspace");
+    expect(snap().code).toContain("        print!()");
+    await kb.type('"');
+    expect(snap().code).toContain('        print!("")');
+    await kb.type('ok");');
+    const expected = signature + '\n    if ready {\n        print!("ok");\n    }\n}';
+    expect(snap().code).toBe(expected);
+    await kb.press("Tab");
+    expect(snap().code).toContain("            print!");
+    await kb.press("Shift+Tab");
+    expect(snap().code).toBe(expected);
+    if (vim) {
+      await kb.press("Escape");
+      await kb.type(">>");
+      expect(snap().code).toContain("            print!");
+      await kb.type("u{");
+      expect(snap().code).toBe(expected);
+    }
+  });
+}
+
+test("folds, indentation guides and occurrence highlights preserve the captured source", async ({
+  page,
+}) => {
+  cli("start", launch(), "90");
+  const code = "fn main() {\n    if ready {\n        run(ready);\n    }\n}";
+  await type(page, code);
+  const original = snap();
+  const guides = editor(page).locator(".cm-indent-markers");
+  await expect(guides.first()).toBeVisible();
+  expect(
+    await guides.first().evaluate((el) => getComputedStyle(el, "::before").backgroundImage),
+  ).toContain("gradient");
+  const open = page.getByTitle("Fold line", { exact: true });
+  await expect(open).toHaveCount(2);
+  await open.first().click();
+  await expect(editor(page)).not.toContainText("run(ready)");
+  expect(snap().code).toBe(code);
+  await page.getByTitle("Unfold line", { exact: true }).filter({ visible: true }).first().click();
+  await expect(editor(page)).toContainText("run(ready)");
+  await editor(page).focus();
+  await page.keyboard.type("ggj^wve");
+  await expect(editor(page).locator(".cm-selectionMatch")).toHaveText("ready");
+  expect(snap().last_saved.rev).toEqual(original.last_saved.rev);
+  await page.screenshot({ path: "target/editor.png" });
+  // Vim reserves plain brackets for movement. Use the leader for wrapping.
+  await page.keyboard.type("\\(");
+  expect(snap().code).toBe(code.replace("if ready", "if (ready)"));
+  await expect(page.locator(".mode")).toHaveText("normal");
+  await page.keyboard.press("u");
+  expect(snap().code).toBe(code);
+});
+
+test("language changes keep one buffer, with Go tabs, plain text and no completion UI", async ({
+  page,
+}) => {
+  cli("start", launch(), "90");
+  const kb = page.keyboard;
+  const change = async (name) => {
+    await page.getByLabel("Language", { exact: true }).selectOption(name);
+    await editor(page).focus();
+  };
+  await page.getByRole("switch", { name: "Vim" }).click();
+  await change("go");
+  await kb.type("func main() {");
+  await kb.press("Enter");
+  expect(snap().code).toBe("func main() {\n\t\n}");
+  for (const quote of ["'", '"', "`"]) {
+    await kb.type(quote);
+    expect(snap().code).toContain("\t" + quote + quote);
+    await kb.press("Backspace");
+  }
+  await kb.type("ret");
+  await kb.press("Control+Space");
+  await expect(page.locator(".cm-tooltip-autocomplete")).toHaveCount(0);
+  await change("text");
+  expect(snap().code).toBe("func main() {\n\tret\n}");
+  await kb.press("ControlOrMeta+a");
+  await kb.press("Backspace");
+  await kb.press("Tab");
+  await kb.type('(["');
+  expect(snap().code).toBe('  (["');
+  await change("rust");
+  await kb.press("ControlOrMeta+a");
+  await kb.type("value");
+  await kb.press("ControlOrMeta+a");
+  await kb.type("[");
+  expect(snap().code).toBe("[value]");
+});
+
 async function delayExport(page, ms) {
   await page.evaluate((delay) => {
     const original = HTMLCanvasElement.prototype.toBlob;
