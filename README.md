@@ -4,6 +4,11 @@
 
 Codr is a tool for AI-assisted interview practice. It supports coding excercises in Rust and system design problems.
 
+<p align="center">
+  <a href="docs/screenshots/system-design.png?raw=true"><img src="docs/screenshots/system-design.png" width="49%" alt="System design board showing a URL shortener with Redis, Postgres, and Kafka"></a>
+  <a href="docs/screenshots/rust.png?raw=true"><img src="docs/screenshots/rust.png" width="49%" alt="Rust editor showing a Base62 encoder and its output"></a>
+</p>
+
 ## Start with Nix
 
 With Nix flakes enabled, run this from the repository root.
@@ -48,14 +53,3 @@ captures your code and board for Codex to review. When time runs out, send
 
 For longer examples, try the [Rust interview](examples/rust.md) or
 [system design interview](examples/design.md).
-
-## Screenshots
-
-This Rust example encodes numeric IDs in Base62 to generate short links.
-
-![Codr’s Rust editor showing the Base62 encoder and three short links from a successful run](docs/screenshots/rust.png)
-
-The board shows how the same service creates links, redirects visitors, and
-records clicks.
-
-![URL shortener design in Excalidraw with a Redis cache, Postgres storage, and a Kafka stream for click analytics](docs/screenshots/system-design.png)
