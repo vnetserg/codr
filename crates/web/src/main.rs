@@ -1,17 +1,22 @@
+mod playground;
 mod sync;
 mod timer;
 mod widgets;
 
 use dioxus::prelude::*;
+use futures_channel::mpsc::UnboundedSender;
 use js_sys::Date;
-use protocol::{Clock, Language, Stamp};
-use timer::{Outbox, Timer};
+use playground::{Actions, Console, Output};
+use protocol::{Clock, FromBrowser, Language, Stamp};
+use timer::Timer;
+
+type Outbox = Signal<Option<UnboundedSender<FromBrowser>>>;
 
 fn main() {
     dioxus::launch(app);
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Ui {
     clock: Signal<(Clock, f64)>,
     outbox: Outbox,
@@ -23,6 +28,7 @@ struct Ui {
     mode: Signal<String>,
     cursor: Signal<String>,
     language: Signal<Language>,
+    output: Signal<Option<Output>>,
 }
 
 #[component]
@@ -59,6 +65,7 @@ fn app() -> Element {
         mode: use_signal(|| "normal".to_owned()),
         cursor: use_signal(|| "Ln 1   Col 1".to_owned()),
         language: use_signal(|| Language::Rust),
+        output: use_signal(|| None),
     };
     use_future(move || sync::run(ui));
     let mut layout = use_signal(|| "Split");
@@ -74,16 +81,13 @@ fn app() -> Element {
         "Waiting"
     };
     let last = captured((ui.last)());
-    let file = match (ui.language)() {
-        Language::Rust => "main.rs",
-        Language::Go => "main.go",
-        Language::Text => "notes.txt",
+    let rust = (ui.language)() == Language::Rust;
+    let (file, lang) = if rust {
+        ("main.rs", "rust")
+    } else {
+        ("notes.txt", "text")
     };
-    let lang = match (ui.language)() {
-        Language::Rust => "rust",
-        Language::Go => "go",
-        Language::Text => "text",
-    };
+    let busy = ui.output.read().as_ref().is_some_and(Output::busy);
     let blocked = (ui.blocked)();
     let warning = (ui.warning)();
     let mode = (ui.mode)();
@@ -130,15 +134,20 @@ fn app() -> Element {
                         button {role:"switch","aria-label":"Vim","aria-checked":vim,
                             onclick:move |_|if widgets::vim(!vim).is_err(){ui.warning.set("Vim update failed");},i{} }
                     }
-                    select {"aria-label":"Language",value:"{lang}",
+                    select {"aria-label":"Language",value:"{lang}", disabled:busy,
                         onchange:move|e|{
-                            let l=match e.value().as_str(){"rust"=>Language::Rust,"go"=>Language::Go,_=>Language::Text};
-                            if widgets::language(l).is_ok(){ui.language.set(l);}else{ui.warning.set("Language update failed");}
+                            let l=if e.value()=="rust" { Language::Rust } else { Language::Text };
+                            if widgets::language(l).is_ok(){
+                                ui.language.set(l);
+                                ui.output.set(None);
+                            }else{ui.warning.set("Language update failed");}
                         },
-                        option{value:"rust","Rust"}option{value:"go","Go"}option{value:"text","Plain text"}
+                        option{value:"rust","Rust"}option{value:"text","Plain text"}
                     }
+                    if rust { Actions{ui, busy} }
                 }
                 div{id:"code"}
+                Console{output:ui.output}
                 div {class:"codefoot",span{class:"mode",if vim{"{mode}"}else{"Vim off"}} span{"{cursor}"} }
             }
             if drag(){

@@ -1,11 +1,8 @@
-use super::Icon;
+use super::{Icon, Outbox};
 use dioxus::prelude::*;
-use futures_channel::mpsc::UnboundedSender;
 use gloo_timers::future::TimeoutFuture;
 use js_sys::Date;
 use protocol::{Clock, FromBrowser, Phase, PracticeAction};
-
-pub type Outbox = Signal<Option<UnboundedSender<FromBrowser>>>;
 
 fn time_text(clock: Clock, received: f64) -> String {
     if clock.state == Phase::Idle {

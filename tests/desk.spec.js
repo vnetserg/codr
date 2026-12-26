@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, mkdtempSync, mkdirSync, symlinkSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, symlinkSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -45,7 +45,11 @@ function snap(turn, prompt = "dictated reply") {
   };
 }
 async function boot() {
-  server = spawn(join(binaries, "server"), [], { cwd: dir, env, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(join(binaries, "server"), [], {
+    cwd: dir,
+    env: { ...env, TMPDIR: dir },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   await Promise.race([
     once(server.stdout, "data"),
     once(server, "exit").then(() => {
@@ -257,8 +261,6 @@ test("Vim editing and undo history survive resizing, background ticks and focus 
   await page.getByRole("switch", { name: "Vim" }).click();
   await kb.type("v");
   expect(snap().code).toContain("v");
-  await page.getByLabel("Language", { exact: true }).selectOption("go");
-  expect(snap().language).toBe("go");
   await page.getByLabel("Language", { exact: true }).selectOption("text");
   expect(snap().language).toBe("text");
   await page.getByRole("switch", { name: "Vim" }).click();
@@ -338,9 +340,7 @@ test("folds, indentation guides and occurrence highlights preserve the captured 
   expect(snap().code).toBe(code);
 });
 
-test("language changes keep one buffer, with Go tabs, plain text and no completion UI", async ({
-  page,
-}) => {
+test("language changes keep one buffer, with plain text and no completion UI", async ({ page }) => {
   cli("start", launch(), "90");
   const kb = page.keyboard;
   const change = async (name) => {
@@ -348,20 +348,15 @@ test("language changes keep one buffer, with Go tabs, plain text and no completi
     await editor(page).focus();
   };
   await page.getByRole("switch", { name: "Vim" }).click();
-  await change("go");
-  await kb.type("func main() {");
+  await expect(page.locator(".filebar select option")).toHaveText(["Rust", "Plain text"]);
+  await kb.type("fn main() {");
   await kb.press("Enter");
-  expect(snap().code).toBe("func main() {\n\t\n}");
-  for (const quote of ["'", '"', "`"]) {
-    await kb.type(quote);
-    expect(snap().code).toContain("\t" + quote + quote);
-    await kb.press("Backspace");
-  }
   await kb.type("ret");
   await kb.press("Control+Space");
   await expect(page.locator(".cm-tooltip-autocomplete")).toHaveCount(0);
   await change("text");
-  expect(snap().code).toBe("func main() {\n\tret\n}");
+  await expect(button(page, "Run")).toHaveCount(0);
+  expect(snap().code).toBe("fn main() {\n    ret\n}");
   await kb.press("ControlOrMeta+a");
   await kb.press("Backspace");
   await kb.press("Tab");
@@ -373,6 +368,119 @@ test("language changes keep one buffer, with Go tabs, plain text and no completi
   await kb.press("ControlOrMeta+a");
   await kb.type("[");
   expect(snap().code).toBe("[value]");
+});
+
+test("legacy buffers reopen as plain text with no execution controls", async ({ page }) => {
+  await page.goto("about:blank");
+  await stop();
+  const file = join(dir, ".codr/work.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  const code = "package main\n\nfunc main() {\n\tprintln(42)\n}\n";
+  Object.assign(saved.document.work, { code, language: "go" });
+  writeFileSync(file, JSON.stringify(saved));
+  await boot();
+  await page.goto(url);
+  await ready(page);
+  await expect(page.getByLabel("Language", { exact: true })).toHaveValue("text");
+  await expect(button(page, "Run")).toHaveCount(0);
+  cli("start", launch(), "60");
+  const recovered = snap();
+  expect(recovered.language).toBe("text");
+  expect(recovered.code).toBe(code);
+});
+
+test("Rust playground runs the current buffer, reports errors and keeps output local", async ({
+  page,
+}) => {
+  const output = page.getByRole("region", { name: "Rust output" });
+  const kb = page.keyboard;
+  const code = 'fn main() {\n    println!("result = {}", 6 * 7);\n    eprintln!("diagnostic");\n}';
+  await type(page, code);
+  await kb.press("ControlOrMeta+Enter");
+  await expect(output).toContainText("Success", { timeout: 15000 });
+  await expect(output).toContainText("result = 42");
+  await expect(output).toContainText("diagnostic");
+  await expect(page.locator(".mode")).toHaveText("normal");
+  await page.screenshot({ path: "target/rust-run.png" });
+  cli("start", launch(), "60");
+  expect(snap().code).toBe(code);
+  await page.getByRole("switch", { name: "Vim" }).click();
+  await kb.press("ControlOrMeta+a");
+  await kb.insertText('fn main() { let n: u32 = "no"; }');
+  await expect(output).toContainText("Source changed");
+  await button(page, "Run").click();
+  await expect(output).toContainText("Compile error");
+  await expect(output).toContainText("main.rs:1:");
+  await expect(output).toContainText("mismatched types");
+  await expect(output).not.toContainText("result = 42");
+  await page.screenshot({ path: "target/rust-error.png" });
+  await output.getByRole("button", { name: "main.rs:1:26" }).click();
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator(".codefoot")).toContainText("Col 26");
+  await kb.type("a");
+  await expect(output.getByRole("button", { name: "main.rs:1:26" })).toHaveCount(0);
+  await button(page, "Close output").click();
+  await expect(output).toBeHidden();
+});
+
+test("Rust playground can compile without main, test, and stop while the workspace stays live", async ({
+  page,
+}) => {
+  const output = page.getByRole("region", { name: "Rust output" });
+  await type(page, "pub fn answer() -> u8 { 42 }\n#[test] fn check() { assert_eq!(answer(), 42); }");
+  await button(page, "More Rust actions").click();
+  await page.screenshot({ path: "target/rust-actions.png" });
+  await button(page, "Compile").click();
+  await expect(output).toContainText("Success", { timeout: 15000 });
+  await expect(output).not.toContainText("1 passed");
+  await button(page, "More Rust actions").click();
+  await button(page, "Test").click();
+  await expect(output).toContainText("1 passed", { timeout: 15000 });
+  cli("start", launch(), "90");
+  const code =
+    'fn main() { println!("waiting"); std::thread::sleep(std::time::Duration::from_secs(60)); }';
+  await page.getByRole("switch", { name: "Vim" }).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(code);
+  await page.keyboard.press("Control+Enter");
+  await expect(output).toContainText("waiting", { timeout: 15000 });
+  const during = snap();
+  expect(during.freshness).toBe("fresh");
+  expect(during.code).toBe(code);
+  await button(page, "Stop").click();
+  await expect(output).toContainText("Stopped");
+  await expect(button(page, "Run")).toBeEnabled();
+});
+
+test("tab reload and server shutdown clean up Rust runs without replaying them", async ({ page }) => {
+  const output = page.getByRole("region", { name: "Rust output" });
+  const launchRun = async () => {
+    await button(page, "Run").click();
+    const stream = output.locator("pre");
+    await expect.poll(() => stream.textContent(), { timeout: 15000 }).toMatch(/codr-\w+\n$/);
+    const dir = (await stream.textContent()).trim();
+    expect(existsSync(join(dir, "main.rs"))).toBe(true);
+    return dir;
+  };
+  await type(
+    page,
+    'fn main() { println!("{}", std::env::current_dir().unwrap().display()); std::thread::sleep(std::time::Duration::from_secs(3)); }',
+  );
+  const first = await launchRun();
+  await page.reload();
+  await ready(page);
+  await expect.poll(() => existsSync(first)).toBe(false);
+  await expect(output).toHaveCount(0);
+  const second = await launchRun();
+  expect(second).not.toBe(first);
+  await stop();
+  await expect(output).toContainText("Connection lost");
+  await expect(button(page, "Run")).toBeDisabled();
+  await expect.poll(() => existsSync(second)).toBe(false);
+  await boot();
+  await ready(page);
+  await expect(button(page, "Run")).toBeEnabled();
+  await expect(output).toContainText("Connection lost");
 });
 
 async function delayExport(page, ms) {

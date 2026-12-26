@@ -1,6 +1,6 @@
 # Codr
 
-Open a local Excalidraw board and Vim-enabled CodeMirror pad. Conduct the interview in a **local Codex chat in this checkout** using your existing subscription. The browser has no microphone, chat, model, or code runner. The app works offline after setup. Codex still needs its usual connection.
+Open a local Excalidraw board and Vim-enabled CodeMirror pad. Practice solo with a timer and a local Rust playground, or conduct an interview in a **local Codex chat in this checkout** using your existing subscription. The app works offline after setup. Codex still needs its usual connection.
 
 ## Build once
 
@@ -11,7 +11,7 @@ npm ci
 cargo run --locked --release -p xtask
 ```
 
-The build pins the Rust and npm dependency trees. It runs Cargo for both targets, links the matching wasm-bindgen tooling directly and bundles the widgets, CSS and fonts with esbuild. No global Dioxus CLI, wasm-bindgen CLI or npm tools are needed. Rebuild after changing source. The runtime uses only `target/release/server`, its sibling `site/` and the separate Codex `bridge` binary.
+The build pins the Rust and npm dependency trees. It runs Cargo for both targets, links the matching wasm-bindgen tooling directly and bundles the widgets, CSS and fonts with esbuild. No global Dioxus CLI, wasm-bindgen CLI or npm tools are needed. Rebuild after changing source. The runtime uses `target/release/server`, its sibling `site/` and the separate Codex `bridge` binary. Keep `rustc` and the native linker on the server's PATH for the playground.
 
 ## Start
 
@@ -35,12 +35,21 @@ With the local server running, click **Set timer** in the toolbar. Choose 15, 30
 
 ### Editing code
 
-Tab and Shift+Tab indent and dedent. Rust uses four spaces, Go uses tabs and plain text uses two spaces. Changing languages keeps existing whitespace intact. Autocomplete stays disabled.
+Tab and Shift+Tab indent and dedent. Rust uses four spaces and plain text uses two. Changing languages keeps existing whitespace intact. Older Go buffers reopen as plain text. Autocomplete stays disabled.
 
-* Rust and Go pair `()`, `[]`, `{}` and double quotes as you type. Go also pairs single quotes and backticks. Rust leaves apostrophes and angle brackets alone for lifetimes and comparisons. Plain text leaves all delimiters alone.
+* Rust pairs `()`, `[]`, `{}` and double quotes. It leaves apostrophes and angle brackets alone for lifetimes and comparisons. Plain text leaves all delimiters alone.
 * Press Enter inside an empty brace pair to open an indented block. Backspace removes an empty pair. Type an automatically inserted closing character to move past it.
 * Select text to highlight other occurrences. To wrap a selection, type the opener with Vim off. In Vim Visual mode, press backslash followed by the opener, for example `\(` to wrap in parentheses. This keeps Vim's usual bracket motions available.
 * Follow the vertical guides to see nesting. Click a chevron beside a line number to fold or unfold a block. Captures always include folded code.
+
+### Rust playground
+
+**Run only trusted code.** Compilation and execution use the server's local account and permissions, including access to files, environment variables and the network. Keep the server on loopback.
+
+* **Run** or **⌘+Enter** / **Ctrl+Enter** in the Rust editor compiles the current buffer and runs `fn main()`. Try `fn main() { println!("Hello!"); }`.
+* Open the arrow beside Run for **Compile** to build a library without executing it or requiring `main`, or **Test** to build and run `#[test]` functions.
+* The panel shows compiler diagnostics, stdout, stderr and the result. Click a compiler location to jump to the source. Editing the code marks the previous output as changed and disables stale links. **Stop** cancels the current action. Closing the tab also stops it. Output stays out of autosaves and Codex snapshots.
+* Each action uses a fresh temporary directory and the local `rustc` (2024 edition). Use a single file with the standard library. There is no Cargo dependency resolution or interactive stdin. Compilation has 30 seconds, execution has 10 seconds, and each stage has a 128 KiB combined output limit.
 
 ## Review and use in Codex
 

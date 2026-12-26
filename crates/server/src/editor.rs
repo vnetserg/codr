@@ -63,9 +63,26 @@ async fn run(app: &App, socket: &mut WebSocket) -> Result<()> {
     let mut frozen: Option<Saved> = None;
     let mut ticks = tokio::time::interval(Duration::from_millis(400));
     let mut ready = false;
+    let mut execution: Option<runner::Session> = None;
     let connected = Instant::now();
     loop {
         let message = tokio::select! {
+            report = async {
+                let rx = execution.as_mut().unwrap();
+                if rx.changed().await.is_err() {
+                    return RunReport {
+                        state: RunState::Failed("Runner disconnected".into()),
+                        ..Default::default()
+                    };
+                }
+                rx.borrow_and_update().clone()
+            }, if execution.is_some() => {
+                if !report.state.busy() {
+                    execution = None;
+                }
+                send(socket, ToBrowser::RunUpdate(report)).await?;
+                continue;
+            }
             _ = ticks.tick() => {
                 ensure!(ready || connected.elapsed() < Duration::from_secs(15));
                 send(socket, tick(app)).await?;
@@ -104,6 +121,19 @@ async fn run(app: &App, socket: &mut WebSocket) -> Result<()> {
             FromBrowser::Ready => {
                 ready = true;
                 *app.editor.lock().unwrap() = Some(tx.clone());
+            }
+            FromBrowser::Rust { action, source } if ready && execution.is_none() => {
+                execution = Some(runner::start(action, source));
+            }
+            FromBrowser::Stop => {
+                if let Some(rx) = execution.take() {
+                    let mut report = rx.borrow().clone();
+                    drop(rx);
+                    if report.state.busy() {
+                        report.state = RunState::Stopped;
+                    }
+                    send(socket, ToBrowser::RunUpdate(report)).await?;
+                }
             }
             FromBrowser::Practice {
                 expected_id,

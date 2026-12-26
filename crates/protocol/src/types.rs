@@ -115,7 +115,8 @@ impl Clock {
 pub enum Language {
     #[default]
     Rust,
-    Go,
+    // Keep old workspaces, drafts and snapshots readable.
+    #[serde(alias = "go")]
     Text,
 }
 
@@ -174,6 +175,37 @@ pub struct Ticket {
     pub session_id: Id,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum RustAction {
+    Run,
+    Compile,
+    Test,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum RunState {
+    #[default]
+    Compiling,
+    Running,
+    Success,
+    Stopped,
+    Failed(String),
+}
+
+impl RunState {
+    pub fn busy(&self) -> bool {
+        matches!(self, Self::Compiling | Self::Running)
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RunReport {
+    pub state: RunState,
+    pub compiler: String,
+    pub stdout: String,
+    pub stderr: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToBrowser {
     Hello {
@@ -188,6 +220,7 @@ pub enum ToBrowser {
     Capture(Ticket),
     Render(Ticket),
     TimerError(Fault),
+    RunUpdate(RunReport),
     Duplicate,
     Conflict,
 }
@@ -195,6 +228,11 @@ pub enum ToBrowser {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum FromBrowser {
     Ready,
+    Rust {
+        action: RustAction,
+        source: String,
+    },
+    Stop,
     Practice {
         expected_id: Option<Id>,
         action: PracticeAction,

@@ -198,6 +198,11 @@ impl Client {
                         }
                     });
                 }
+                ToBrowser::RunUpdate(report) => {
+                    if let Some(output) = self.ui.output.write().as_mut() {
+                        output.report = report;
+                    }
+                }
                 ToBrowser::Ack(rev) => {
                     let mut l = self.local.as_ref().unwrap().borrow_mut();
                     l.ack = rev;
@@ -244,14 +249,18 @@ pub async fn run(ui: Ui) {
         local: None,
         widgets: None,
     };
-    while client.connect().await.is_err() {
+    loop {
+        let retry = client.connect().await.is_err();
         client.ui.outbox.set(None);
+        client.ui.interrupt_run();
+        if !retry {
+            break;
+        }
         if client.widgets.is_some() {
             let _ = client.flush();
         }
         TimeoutFuture::new(650).await;
     }
-    client.ui.outbox.set(None);
     // Keep editors alive so even conflicting work can be copied out.
     std::future::pending::<()>().await;
 }

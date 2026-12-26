@@ -11,6 +11,10 @@ extern "C" {
     #[wasm_bindgen(catch)]
     fn capture() -> Result<String, JsValue>;
     #[wasm_bindgen(catch)]
+    pub fn source() -> Result<String, JsValue>;
+    #[wasm_bindgen(js_name=jumpTo)]
+    pub fn jump_to(line: u32, column: u32);
+    #[wasm_bindgen(catch)]
     fn render(scene: &str) -> Result<Promise, JsValue>;
     #[wasm_bindgen(catch)]
     fn dispose() -> Result<(), JsValue>;
@@ -23,7 +27,6 @@ extern "C" {
 pub fn language(lang: Language) -> Result<(), JsValue> {
     set_language(match lang {
         Language::Rust => "rust",
-        Language::Go => "go",
         Language::Text => "text",
     })
 }
@@ -55,7 +58,13 @@ impl Widgets {
         let callback =
             Closure::<dyn FnMut(String, String)>::new(move |event: String, value: String| {
                 match event.as_str() {
-                    "edit" => ui.dirty.set(true),
+                    "edit" => {
+                        ui.dirty.set(true);
+                        if value == "code" {
+                            ui.source_changed();
+                        }
+                    }
+                    "run" => ui.start_rust(protocol::RustAction::Run),
                     "mode" => ui.mode.set(value),
                     "cursor" => ui.cursor.set(value),
                     _ => {}

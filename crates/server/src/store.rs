@@ -55,7 +55,15 @@ pub struct Store {
     pub saved: Saved,
     timer: Timer,
     launches: Vec<Launch>,
-    _lock: fs::File,
+    lock: fs::File,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        // A concurrent process spawn can briefly hold a copy of the file
+        // descriptor until exec. Release the lock as soon as the store closes.
+        let _ = self.lock.unlock();
+    }
 }
 
 pub fn read<T: DeserializeOwned>(path: &Path) -> Result<T> {
@@ -113,7 +121,7 @@ impl Store {
             saved,
             timer,
             launches: vec![],
-            _lock: lock,
+            lock,
         })
     }
     pub fn round(&self) -> Option<Round> {

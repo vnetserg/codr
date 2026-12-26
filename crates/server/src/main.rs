@@ -1,4 +1,5 @@
 mod editor;
+mod runner;
 mod snapshot;
 mod store;
 #[cfg(test)]
@@ -242,6 +243,20 @@ async fn main() -> Result<()> {
         .layer(middleware::from_fn_with_state(app.clone(), local))
         .with_state(app);
     println!("Codr   http://{host}");
-    axum::serve(listener, router).await?;
+    // Let Tokio drop active playground jobs (including their process guards
+    // and temporary directories) on Ctrl-C and normal service shutdown.
+    #[cfg(unix)]
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let terminated = async {
+        #[cfg(unix)]
+        term.recv().await;
+        #[cfg(not(unix))]
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        result = axum::serve(listener, router) => result?,
+        result = tokio::signal::ctrl_c() => result?,
+        _ = terminated => (),
+    }
     Ok(())
 }

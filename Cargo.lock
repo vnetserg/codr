@@ -2481,6 +2481,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "protocol",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

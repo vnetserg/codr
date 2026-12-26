@@ -416,7 +416,11 @@ main.Code {
   filter: invert(100%) hue-rotate(180deg);
   mix-blend-mode: screen;
 }
+.code {
+  container-type: inline-size;
+}
 .filebar {
+  flex-shrink: 0;
   padding: 0 14px;
   height: 46px;
   gap: 16px;
@@ -467,6 +471,199 @@ main.Code {
   background: var(--nord0);
   field-sizing: content;
   color: var(--ink);
+}
+.filebar select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.rust-actions {
+  display: flex;
+  flex-shrink: 0;
+  border-radius: 7px;
+  background: var(--accent);
+}
+.rust-actions button,
+.result-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  color: var(--nord0);
+  font:
+    700 14px Desk,
+    sans-serif;
+}
+.rust-actions > button {
+  padding: 0 10px;
+  height: 28px;
+  border-radius: 7px 0 0 7px;
+}
+.rust-actions > button:hover:enabled {
+  background: var(--nord7);
+}
+.rust-actions > button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.rust-actions > button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.rust-actions > .more {
+  padding: 0 5px;
+  border-radius: 0 7px 7px 0;
+  border-left: 1px solid var(--nord10);
+}
+.rust-actions > .stop {
+  background: var(--nord12);
+  border-radius: 7px;
+  min-width: 90px;
+}
+.rust-actions > .stop:hover:enabled {
+  background: var(--nord13);
+}
+#rust-menu {
+  inset: auto;
+  position-area: bottom span-left;
+  justify-self: end;
+  margin: 6px 0 0;
+  padding: 5px;
+  background: var(--nord1);
+  border: 1px solid var(--nord3);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  border-radius: 10px;
+}
+#rust-menu button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  border-radius: 6px;
+  padding: 8px 12px;
+  color: var(--ink);
+  gap: 1px;
+}
+#rust-menu button:hover,
+.result-bar button:hover {
+  background: var(--nord2);
+}
+#rust-menu span {
+  font:
+    13px Desk,
+    sans-serif;
+  color: var(--quiet);
+}
+.console {
+  display: flex;
+  flex-direction: column;
+  max-height: 43%;
+  border-top: 1px solid var(--nord3);
+}
+.result-bar {
+  background: var(--nord1);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 15px;
+  min-height: 35px;
+  font:
+    600 14px Desk,
+    sans-serif;
+  white-space: nowrap;
+}
+.result-bar button {
+  width: 25px;
+  height: 25px;
+  margin-left: auto;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--quiet);
+  flex-shrink: 0;
+}
+.result {
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.result.success {
+  color: var(--nord14);
+}
+.result.failure {
+  color: var(--nord12);
+}
+.result.stopped,
+.changed {
+  color: var(--nord13);
+}
+.transcript {
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--nord0) 88%, black);
+  font:
+    13px/1.5 Mono,
+    monospace;
+  color: var(--quiet);
+}
+.transcript:not(:empty) {
+  padding: 12px 15px;
+}
+.transcript:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.stream:not(:last-child) {
+  margin-bottom: 10px;
+}
+.stream span {
+  color: var(--nord8);
+  font:
+    700 12px Desk,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+.stream pre {
+  margin: 2px 0 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.stream pre button {
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@container (max-width: 370px) {
+  .filebar {
+    gap: 8px;
+    padding: 0 8px;
+  }
+  .file {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@container (max-width: 280px) {
+  .file,
+  .rust-actions > button:not(.more) svg,
+  .result-bar strong {
+    display: none;
+  }
+  .filebar {
+    justify-content: space-between;
+  }
+  .vim {
+    gap: 0;
+    font-size: 0;
+  }
 }
 #code .cm-editor {
   height: 100%;

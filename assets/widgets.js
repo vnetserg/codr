@@ -26,7 +26,6 @@ import { tags as t } from "@lezer/highlight";
 import { indentationMarkers } from "@replit/codemirror-indentation-markers";
 import { Vim, vim, getCM } from "@replit/codemirror-vim";
 import { rustLanguage } from "@codemirror/lang-rust";
-import { goLanguage } from "@codemirror/lang-go";
 
 const nordHighlight = HighlightStyle.define([
   { tag: [t.keyword, t.operator, t.bool], color: "var(--nord9)" },
@@ -41,14 +40,6 @@ const nordHighlight = HighlightStyle.define([
   { tag: t.invalid, color: "var(--nord11)" },
 ]);
 
-// Keep the bracket keymap before the default Backspace binding and after Vim.
-const codeEditing = [
-  indentOnInput(),
-  indentationMarkers({ colors: { dark: "var(--nord2)", activeDark: "var(--nord10)" } }),
-  foldGutter(),
-  closeBrackets(),
-  keymap.of([...closeBracketsKeymap, ...foldKeymap]),
-];
 const languages = {
   rust: [
     rustLanguage,
@@ -57,10 +48,13 @@ const languages = {
       closeBrackets: { brackets: ["(", "[", "{", '"'], stringPrefixes: ["b", "r", "br"] },
     }),
     indentUnit.of("    "),
-    codeEditing,
+    indentOnInput(),
+    indentationMarkers({ colors: { dark: "var(--nord2)", activeDark: "var(--nord10)" } }),
+    foldGutter(),
+    closeBrackets(),
+    // Keep the bracket keymap before the default Backspace binding and after Vim.
+    keymap.of([...closeBracketsKeymap, ...foldKeymap]),
   ],
-  // Use only the parser and language data, without Go's completion sources.
-  go: [goLanguage, indentUnit.of("\t"), codeEditing],
   text: [indentUnit.of("  ")],
 };
 const lang = new Compartment(),
@@ -87,6 +81,24 @@ function watchVim() {
   notify("mode", cm ? "normal" : "off");
 }
 
+export function source() {
+  return view.state.doc.toString();
+}
+
+export function jumpTo(line, column) {
+  const doc = view.state.doc;
+  if (!line || line > doc.lines || !column) return;
+  const target = doc.line(line);
+  // rustc counts characters from 1. CodeMirror offsets use UTF-16 code units.
+  const anchor =
+    target.from +
+    Array.from(target.text)
+      .slice(0, column - 1)
+      .join("").length;
+  view.dispatch({ selection: { anchor }, scrollIntoView: true });
+  view.focus();
+}
+
 export function mount(json, callback) {
   if (root || view) throw Error("Widgets already mounted");
   const work = JSON.parse(json);
@@ -97,6 +109,21 @@ export function mount(json, callback) {
     state: EditorState.create({
       doc: work.code,
       extensions: [
+        EditorView.domEventHandlers({
+          keydown(event) {
+            if (
+              language !== "rust" ||
+              event.key !== "Enter" ||
+              !(event.ctrlKey || event.metaKey) ||
+              event.shiftKey ||
+              event.altKey ||
+              event.isComposing
+            )
+              return false;
+            if (!event.repeat) notify("run", "");
+            return true;
+          },
+        }),
         keys.of(vim()),
         lineNumbers(),
         highlightActiveLineGutter(),
@@ -112,7 +139,7 @@ export function mount(json, callback) {
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
         EditorView.contentAttributes.of({ "aria-label": "Source code", spellcheck: "false" }),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) notify("edit", "");
+          if (u.docChanged) notify("edit", "code");
           if (u.selectionSet || u.docChanged) {
             const pos = u.state.selection.main.head,
               line = u.state.doc.lineAt(pos);
@@ -183,7 +210,7 @@ export function capture() {
   const elements = board.getSceneElements().filter((e) => !e.isDeleted);
   for (const e of elements) if (e.fileId && all[e.fileId]) files[e.fileId] = all[e.fileId];
   return JSON.stringify({
-    code: view.state.doc.toString(),
+    code: source(),
     language,
     scene: {
       type: "excalidraw",

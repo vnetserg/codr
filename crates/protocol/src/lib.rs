@@ -4,6 +4,16 @@ pub use types::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_language_recovers_as_plain_text() {
+        let json = r#"{"language":"go","code":"package main\n","scene":{}}"#;
+        let work: Work = serde_json::from_str(json).unwrap();
+        assert_eq!(work.language, Language::Text);
+        assert_eq!(work.code, "package main\n");
+        assert_eq!(serde_json::to_value(work).unwrap()["language"], "text");
+    }
+
     #[test]
     fn exact_boundary_and_restart() {
         let session = Session {
