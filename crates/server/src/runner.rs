@@ -11,7 +11,11 @@ const RUN_TIME: Duration = Duration::from_secs(10);
 pub type Session = watch::Receiver<RunReport>;
 
 pub fn start(action: RustAction, source: String) -> Session {
-    let (tx, rx) = watch::channel(RunReport::default());
+    let mut report = RunReport::default();
+    if action == RustAction::Format {
+        report.state = RunState::Formatting;
+    }
+    let (tx, rx) = watch::channel(report);
     tokio::spawn(async move {
         // Stop, a closed tab and a failed WebSocket all drop the sole receiver.
         tokio::select! {
@@ -31,6 +35,12 @@ pub fn start(action: RustAction, source: String) -> Session {
 async fn execute(tx: &watch::Sender<RunReport>, action: RustAction, source: String) -> Result<()> {
     let dir = tempfile::Builder::new().prefix("codr-").tempdir()?;
     tokio::fs::write(dir.path().join("main.rs"), source).await?;
+    if action == RustAction::Format {
+        // Stdin restricts rustfmt to the editor buffer, even with mod declarations.
+        let mut rustfmt = Command::new("rustfmt");
+        rustfmt.args(["--edition=2024", "--color=never", "--emit=stdout"]);
+        return stage(tx, rustfmt, dir.path(), RUN_TIME).await;
+    }
     let program = dir
         .path()
         .join(format!("playground{}", std::env::consts::EXE_SUFFIX));
@@ -75,17 +85,26 @@ async fn stage(
     dir: &Path,
     limit: Duration,
 ) -> Result<()> {
-    let compiling = tx.borrow().state == RunState::Compiling;
+    let phase = tx.borrow().state.clone();
+    let formatting = phase == RunState::Formatting;
+    let compiling = phase == RunState::Compiling;
+    let stdin = if formatting {
+        Stdio::from(std::fs::File::open(dir.join("main.rs"))?)
+    } else {
+        Stdio::null()
+    };
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command
         .current_dir(dir)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .context(if compiling {
+        .context(if formatting {
+            "Could not start rustfmt. Install it with rustup component add rustfmt"
+        } else if compiling {
             "Could not start rustc"
         } else {
             "Could not start program"
@@ -107,7 +126,9 @@ async fn stage(
         let len = stdout.len() + stderr.len();
         let done = out_done && err_done && status.is_some();
         let now = Instant::now();
-        if sent != len && (done || len > OUTPUT_LIMIT || now >= next || now >= deadline) {
+        let pending = !formatting && sent != len;
+        let mut wake = deadline;
+        if pending && (done || len > OUTPUT_LIMIT || now >= next || now >= deadline) {
             stdout.truncate(OUTPUT_LIMIT);
             stderr.truncate(OUTPUT_LIMIT - stdout.len());
             tx.send_modify(|r| {
@@ -122,6 +143,8 @@ async fn stage(
             });
             sent = len;
             next = now + Duration::from_millis(80);
+        } else if pending {
+            wake = next.min(deadline);
         }
         if len > OUTPUT_LIMIT {
             bail!("Output exceeded 128 KiB");
@@ -136,10 +159,22 @@ async fn stage(
             n = out.read_buf(&mut stdout), if !out_done => out_done = n? == 0,
             n = err.read_buf(&mut stderr), if !err_done => err_done = n? == 0,
             exit = child.wait(), if status.is_none() => status = Some(exit?),
-            _ = tokio::time::sleep_until(if sent != len { next.min(deadline) } else { deadline }) => (),
+            _ = tokio::time::sleep_until(wake) => (),
         }
     }
     let status = status.unwrap();
+    // Never stream a partial replacement into the editor.
+    if formatting {
+        if !status.success() {
+            tx.send_modify(|r| {
+                r.compiler = String::from_utf8_lossy(&stderr).replace("<stdin>:", "main.rs:")
+            });
+            bail!("Format error");
+        }
+        let formatted = String::from_utf8(stdout)?;
+        tx.send_modify(|r| r.stdout = formatted);
+        return Ok(());
+    }
     if !status.success() {
         if compiling {
             bail!("Compile error");
@@ -158,6 +193,26 @@ mod tests {
     async fn run(code: &str) -> RunReport {
         let mut rx = start(RustAction::Run, code.into());
         rx.wait_for(|r| !r.state.busy()).await.unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn format_only_reads_the_buffer_and_never_returns_partial_edits() {
+        let mut rx = start(
+            RustAction::Format,
+            "mod other;async fn f(){let x=1;}".into(),
+        );
+        let formatted = rx.wait_for(|r| !r.state.busy()).await.unwrap();
+        assert_eq!(formatted.state, RunState::Success);
+        assert_eq!(
+            formatted.stdout,
+            "mod other;\nasync fn f() {\n    let x = 1;\n}\n"
+        );
+
+        let mut rx = start(RustAction::Format, "fn broken() {".into());
+        let error = rx.wait_for(|r| !r.state.busy()).await.unwrap();
+        assert_eq!(error.state, RunState::Failed("Format error".into()));
+        assert!(error.compiler.contains("main.rs:1:"));
+        assert!(error.stdout.is_empty());
     }
 
     #[tokio::test]

@@ -47,9 +47,10 @@ Tab and Shift+Tab indent and dedent. Rust uses four spaces and plain text uses t
 **Run only trusted code.** Compilation and execution use the server's local account and permissions, including access to files, environment variables and the network. Keep the server on loopback.
 
 * **Run** or **⌘+Enter** / **Ctrl+Enter** in the Rust editor compiles the current buffer and runs `fn main()`. Try `fn main() { println!("Hello!"); }`.
+* **Format** runs local `rustfmt` on the Rust buffer only when clicked. Saving and running leave the source untouched. Undo reverses formatting in one step. If parsing fails or you edit while formatting, the editor keeps your text. Install the formatter with `rustup component add rustfmt` if needed.
 * Open the arrow beside Run for **Compile** to build a library without executing it or requiring `main`, or **Test** to build and run `#[test]` functions.
 * The panel shows compiler diagnostics, stdout, stderr and the result. Click a compiler location to jump to the source. Editing the code marks the previous output as changed and disables stale links. **Stop** cancels the current action. Closing the tab also stops it. Output stays out of autosaves and Codex snapshots.
-* Each action uses a fresh temporary directory and the local `rustc` (2024 edition). Use a single file with the standard library. There is no Cargo dependency resolution or interactive stdin. Compilation has 30 seconds, execution has 10 seconds, and each stage has a 128 KiB combined output limit.
+* Each action uses a fresh temporary directory and the local Rust toolchain (2024 edition). Use a single file with the standard library. There is no Cargo dependency resolution or interactive stdin. Compilation has 30 seconds, execution and formatting each have 10 seconds, and each stage has a 128 KiB combined output limit.
 
 ## Review and use in Codex
 

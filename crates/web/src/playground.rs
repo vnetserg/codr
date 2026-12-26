@@ -4,7 +4,7 @@ use protocol::{FromBrowser, Language, RunReport, RunState, RustAction};
 
 pub struct Output {
     action: RustAction,
-    pub report: RunReport,
+    report: RunReport,
     changed: bool,
 }
 
@@ -17,6 +17,7 @@ impl Output {
 impl Ui {
     pub fn start_rust(&mut self, action: RustAction) {
         if *self.language.peek() != Language::Rust
+            || self.formatting.peek().is_some()
             || self.output.peek().as_ref().is_some_and(Output::busy)
         {
             return;
@@ -29,16 +30,61 @@ impl Ui {
             self.warning.set("Could not read the editor");
             return;
         };
+        let original = (action == RustAction::Format).then(|| source.clone());
         if tx
             .unbounded_send(FromBrowser::Rust { action, source })
-            .is_ok()
+            .is_err()
         {
+            return;
+        }
+        if original.is_some() {
+            self.formatting.set(original);
+        } else {
             self.output.set(Some(Output {
                 action,
                 report: RunReport::default(),
                 changed: false,
             }));
         }
+    }
+
+    pub fn run_update(&mut self, mut report: RunReport) {
+        if self.formatting.peek().is_none() {
+            if let Some(output) = self.output.write().as_mut() {
+                output.report = report;
+            }
+            return;
+        }
+        if report.state.busy() {
+            return;
+        }
+        // CodeMirror calls source_changed synchronously. Release all signal
+        // borrows before applying the transaction, keeping prior run output.
+        let original = self.formatting.write().take().unwrap();
+        let formatted = std::mem::take(&mut report.stdout);
+        if report.state == RunState::Success {
+            match widgets::apply_format(&original, &formatted) {
+                Ok(true) => {
+                    if self
+                        .output
+                        .peek()
+                        .as_ref()
+                        .is_some_and(|o| o.action == RustAction::Format)
+                    {
+                        self.output.set(None);
+                    }
+                    return;
+                }
+                Ok(false) => report.state = RunState::Failed("Skipped".into()),
+                Err(_) => report.state = RunState::Failed("Could not apply formatting".into()),
+            }
+        }
+        let changed = !widgets::source().is_ok_and(|s| s == original);
+        self.output.set(Some(Output {
+            action: RustAction::Format,
+            report,
+            changed,
+        }));
     }
 
     pub fn source_changed(&mut self) {
@@ -48,6 +94,13 @@ impl Ui {
     }
 
     pub fn interrupt_run(&mut self) {
+        if self.formatting.peek().is_some() {
+            self.run_update(RunReport {
+                state: RunState::Failed("Connection lost".into()),
+                ..Default::default()
+            });
+            return;
+        }
         if let Some(output) = self.output.write().as_mut().filter(|o| o.busy()) {
             output.report.state = RunState::Failed("Connection lost".into());
         }
@@ -58,6 +111,11 @@ impl Ui {
 pub fn Actions(mut ui: Ui, busy: bool) -> Element {
     let offline = ui.outbox.read().is_none();
     rsx! {
+        button { class:"format", disabled:offline || busy, "aria-label":"Format",
+            title:"Format with rustfmt", onclick:move |_|ui.start_rust(RustAction::Format),
+            Icon {path:"M4 5h16M8 10h12M8 15h8M4 20h12M3 10l2 2.5L3 15"}
+            span {"Format"}
+        }
         div { class:"rust-actions",
             if busy {
                 button { class:"stop", disabled:offline,
@@ -133,6 +191,7 @@ pub fn Console(mut output: Signal<Option<Output>>) -> Element {
     let report = &run.report;
     let (tone, status) = match &report.state {
         RunState::Compiling => ("working", "Compiling…"),
+        RunState::Formatting => ("working", "Formatting…"),
         RunState::Running => ("working", "Running…"),
         RunState::Success => ("success", "Success"),
         RunState::Stopped => ("stopped", "Stopped"),
@@ -142,6 +201,7 @@ pub fn Console(mut output: Signal<Option<Output>>) -> Element {
         RustAction::Run => "Run",
         RustAction::Compile => "Compile",
         RustAction::Test => "Test",
+        RustAction::Format => "Format",
     };
     rsx! {
         section {class:"console", role:"region", "aria-label":"Rust output",
@@ -158,7 +218,7 @@ pub fn Console(mut output: Signal<Option<Output>>) -> Element {
             }
             div {class:"transcript",tabindex:0,
                 for (label, text, link) in [
-                    ("Compiler", &report.compiler, !run.changed),
+                    (if run.action == RustAction::Format { "rustfmt" } else { "Compiler" }, &report.compiler, !run.changed),
                     ("Stdout", &report.stdout, false),
                     ("Stderr", &report.stderr, false),
                 ] {

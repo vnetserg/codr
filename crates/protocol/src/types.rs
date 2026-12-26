@@ -180,12 +180,14 @@ pub enum RustAction {
     Run,
     Compile,
     Test,
+    Format,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum RunState {
     #[default]
     Compiling,
+    Formatting,
     Running,
     Success,
     Stopped,
@@ -194,7 +196,7 @@ pub enum RunState {
 
 impl RunState {
     pub fn busy(&self) -> bool {
-        matches!(self, Self::Compiling | Self::Running)
+        matches!(self, Self::Compiling | Self::Formatting | Self::Running)
     }
 }
 

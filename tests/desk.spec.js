@@ -356,6 +356,7 @@ test("language changes keep one buffer, with plain text and no completion UI", a
   await expect(page.locator(".cm-tooltip-autocomplete")).toHaveCount(0);
   await change("text");
   await expect(button(page, "Run")).toHaveCount(0);
+  await expect(button(page, "Format")).toHaveCount(0);
   expect(snap().code).toBe("fn main() {\n    ret\n}");
   await kb.press("ControlOrMeta+a");
   await kb.press("Backspace");
@@ -387,6 +388,68 @@ test("legacy buffers reopen as plain text with no execution controls", async ({ 
   const recovered = snap();
   expect(recovered.language).toBe("text");
   expect(recovered.code).toBe(code);
+});
+
+test("Format runs rustfmt only on demand and is one undoable edit", async ({ page }) => {
+  const raw = 'fn main(){let x=42;println!("{x}");}';
+  const formatted = 'fn main() {\n    let x = 42;\n    println!("{x}");\n}\n';
+  const saved = () => JSON.parse(readFileSync(join(dir, ".codr/work.json"), "utf8")).document.work.code;
+  await type(page, raw);
+  await expect.poll(saved).toBe(raw);
+  await button(page, "Run").click();
+  const output = page.getByRole("region", { name: "Rust output" });
+  await expect(output).toContainText("Success", { timeout: 15000 });
+  await expect(output).toContainText("42");
+  expect(saved()).toBe(raw);
+  await button(page, "Format").click();
+  await expect.poll(saved).toBe(formatted);
+  await expect(output).toContainText("Source changed");
+  await expect(output).toContainText("42");
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator("#code .cm-fat-cursor")).toHaveText("}");
+  await page.screenshot({ path: "target/rust-format.png" });
+  await button(page, "Format").click();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("u");
+  await expect.poll(saved).toBe(raw);
+  await page.keyboard.press("Control+r");
+  await expect.poll(saved).toBe(formatted);
+  await page.reload();
+  await ready(page);
+  cli("start", launch(), "90");
+  expect(snap().code).toBe(formatted);
+  for (const width of [1080, 960, 820, 740, 610]) {
+    await page.setViewportSize({ width, height: 720 });
+    expect(await page.locator(".filebar").evaluate((bar) => bar.scrollWidth <= bar.clientWidth)).toBe(
+      true,
+    );
+    await expect(button(page, "Format")).toBeInViewport();
+  }
+});
+
+test("Format reports parse errors and cannot overwrite a newer edit", async ({ page }) => {
+  const output = page.getByRole("region", { name: "Rust output" });
+  const format = button(page, "Format");
+  await page.getByRole("switch", { name: "Vim" }).click();
+  await page.keyboard.insertText("fn main(){");
+  await format.click();
+  await expect(output).toContainText("Format error");
+  await expect(output).toContainText("unclosed delimiter");
+  await expect(editor(page)).toHaveText("fn main(){");
+  await editor(page).focus();
+  await page.keyboard.insertText("}");
+  // Dispatch both changes in one turn, before even a fast formatter can reply.
+  await format.evaluate((button) => {
+    button.click();
+    document.querySelector("#code .cm-content").focus();
+    document.execCommand("insertText", false, " // newer");
+  });
+  await expect(output).toContainText("Skipped");
+  await expect(editor(page)).toHaveText("fn main(){} // newer");
+  await format.click();
+  await expect(editor(page)).toHaveText("fn main() {} // newer");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editor(page)).toHaveText("fn main(){} // newer");
 });
 
 test("Rust playground runs the current buffer, reports errors and keeps output local", async ({

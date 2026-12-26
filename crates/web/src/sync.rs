@@ -198,11 +198,7 @@ impl Client {
                         }
                     });
                 }
-                ToBrowser::RunUpdate(report) => {
-                    if let Some(output) = self.ui.output.write().as_mut() {
-                        output.report = report;
-                    }
-                }
+                ToBrowser::RunUpdate(report) => self.ui.run_update(report),
                 ToBrowser::Ack(rev) => {
                     let mut l = self.local.as_ref().unwrap().borrow_mut();
                     l.ack = rev;

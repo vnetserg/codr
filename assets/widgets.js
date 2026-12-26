@@ -10,7 +10,13 @@ import {
   highlightActiveLineGutter,
   drawSelection,
 } from "@codemirror/view";
-import { history, defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
+import {
+  history,
+  defaultKeymap,
+  historyKeymap,
+  indentWithTab,
+  isolateHistory,
+} from "@codemirror/commands";
 import { closeBrackets, closeBracketsKeymap, insertBracket } from "@codemirror/autocomplete";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import {
@@ -83,6 +89,44 @@ function watchVim() {
 
 export function source() {
   return view.state.doc.toString();
+}
+
+// Sending the whitespace edits separately lets CodeMirror map cursors and
+// selections through reindentation. rustfmt can also rewrite imports or commas.
+function formatChanges(before, after) {
+  const changes = [];
+  let a = 0,
+    b = 0;
+  while (a < before.length || b < after.length) {
+    if (before[a] === after[b]) {
+      a++;
+      b++;
+      continue;
+    }
+    const from = a,
+      start = b;
+    while (a < before.length && /\s/.test(before[a])) a++;
+    while (b < after.length && /\s/.test(after[b])) b++;
+    if (before[a] !== after[b]) return { from: 0, to: before.length, insert: after };
+    changes.push({ from, to: a, insert: after.slice(start, b) });
+  }
+  return changes;
+}
+
+export function applyFormat(original, formatted) {
+  if (language !== "rust" || original !== source()) return false;
+  if (formatted !== original) {
+    const changes = view.state.changes(formatChanges(original, formatted));
+    view.dispatch({
+      changes,
+      selection: view.state.selection.map(changes, 1),
+      annotations: isolateHistory.of("full"),
+      userEvent: "input.format",
+    });
+  }
+  // Don't pull focus back if the user moved on to the board or timer.
+  if (document.activeElement.matches("body, button.format")) view.focus();
+  return true;
 }
 
 export function jumpTo(line, column) {

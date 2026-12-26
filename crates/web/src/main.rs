@@ -29,6 +29,7 @@ struct Ui {
     cursor: Signal<String>,
     language: Signal<Language>,
     output: Signal<Option<Output>>,
+    formatting: Signal<Option<String>>,
 }
 
 #[component]
@@ -66,6 +67,7 @@ fn app() -> Element {
         cursor: use_signal(|| "Ln 1   Col 1".to_owned()),
         language: use_signal(|| Language::Rust),
         output: use_signal(|| None),
+        formatting: use_signal(|| None),
     };
     use_future(move || sync::run(ui));
     let mut layout = use_signal(|| "Split");
@@ -87,7 +89,8 @@ fn app() -> Element {
     } else {
         ("notes.txt", "text")
     };
-    let busy = ui.output.read().as_ref().is_some_and(Output::busy);
+    let busy =
+        ui.formatting.read().is_some() || ui.output.read().as_ref().is_some_and(Output::busy);
     let blocked = (ui.blocked)();
     let warning = (ui.warning)();
     let mode = (ui.mode)();

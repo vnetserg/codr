@@ -12,6 +12,8 @@ extern "C" {
     fn capture() -> Result<String, JsValue>;
     #[wasm_bindgen(catch)]
     pub fn source() -> Result<String, JsValue>;
+    #[wasm_bindgen(catch, js_name=applyFormat)]
+    pub fn apply_format(original: &str, formatted: &str) -> Result<bool, JsValue>;
     #[wasm_bindgen(js_name=jumpTo)]
     pub fn jump_to(line: u32, column: u32);
     #[wasm_bindgen(catch)]

@@ -472,9 +472,31 @@ main.Code {
   field-sizing: content;
   color: var(--ink);
 }
-.filebar select:disabled {
+.filebar select:disabled,
+.format:disabled {
   cursor: default;
   opacity: 0.6;
+}
+.format {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: var(--nord2);
+  color: var(--ink);
+  font:
+    600 14px Desk,
+    sans-serif;
+  cursor: pointer;
+}
+.format svg {
+  color: var(--accent);
+}
+.format:hover:enabled {
+  background: var(--nord3);
 }
 .rust-actions {
   display: flex;
@@ -641,17 +663,24 @@ main.Code {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-@container (max-width: 370px) {
+@container (max-width: 470px) {
   .filebar {
     gap: 8px;
     padding: 0 8px;
   }
+}
+@container (max-width: 420px) {
   .file {
     font-size: 0;
     gap: 0;
   }
 }
-@container (max-width: 280px) {
+@container (max-width: 360px) {
+  .format span {
+    display: none;
+  }
+}
+@container (max-width: 310px) {
   .file,
   .rust-actions > button:not(.more) svg,
   .result-bar strong {
@@ -659,6 +688,8 @@ main.Code {
   }
   .filebar {
     justify-content: space-between;
+    gap: 4px;
+    padding: 0 5px;
   }
   .vim {
     gap: 0;
