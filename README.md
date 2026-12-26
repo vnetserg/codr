@@ -1,7 +1,6 @@
 # Codr
 
-> **This project is 100% vibe-coded. Use it at your own risk.**
-> Rust code runs on your machine with your permissions. Only run code you trust.
+> This project is 100% vibe-coded. Use it at your own risk.
 
 Codr is a local workspace for coding and system design interviews.
 Use the Rust editor and Excalidraw board side by side in your browser.
