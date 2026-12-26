@@ -5,13 +5,11 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use constant_time_eq::constant_time_eq;
-use rand::distr::{Alphanumeric, SampleString};
 use serde::Deserialize;
 
 pub struct Auth {
     token: String,
     cookie: String,
-    pub scope: String,
 }
 
 fn secret() -> String {
@@ -29,10 +27,8 @@ impl Auth {
     pub fn new(port: u16) -> Self {
         Self {
             token: secret(),
+            // Ports share cookies on a host. Distinct names avoid collisions between instances.
             cookie: format!("codr_{port}={}", secret()),
-            // Cookies are shared across ports. Keep this one off other local
-            // apps' usual paths. Knowing this path alone grants no access.
-            scope: format!("/{}", Alphanumeric.sample_string(&mut rand::rng(), 12)),
         }
     }
 
@@ -55,9 +51,8 @@ impl Auth {
         if !constant_time_eq(self.token.as_bytes(), login.token.as_bytes()) {
             return Self::denied();
         }
-        let path = format!("{}/", self.scope);
-        let mut response = Redirect::to(&path).into_response();
-        let cookie = format!("{}; Path={path}; HttpOnly; SameSite=Strict", self.cookie);
+        let mut response = Redirect::to("/").into_response();
+        let cookie = format!("{}; Path=/; HttpOnly; SameSite=Strict", self.cookie);
         response
             .headers_mut()
             .insert(header::SET_COOKIE, cookie.parse().unwrap());
@@ -92,14 +87,13 @@ mod tests {
             assert!(!response.headers().contains_key(header::SET_COOKIE));
         }
 
-        let response = auth.login(&auth.launch_url("127.0.0.1:4317").parse().unwrap());
+        let response = auth.login(&auth.launch_url("localhost:4317").parse().unwrap());
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         let headers = response.headers();
-        assert_eq!(headers[header::LOCATION], format!("{}/", auth.scope));
-        assert!(
-            headers[header::SET_COOKIE]
-                .as_bytes()
-                .starts_with(auth.cookie.as_bytes())
+        assert_eq!(headers[header::LOCATION], "/");
+        assert_eq!(
+            headers[header::SET_COOKIE],
+            format!("{}; Path=/; HttpOnly; SameSite=Strict", auth.cookie)
         );
         assert!(
             !headers[header::SET_COOKIE]

@@ -86,7 +86,8 @@ async fn retry_after_browser_disconnect_recovers_session_without_restarting() {
         lease: tokio::sync::Mutex::new(()),
         epoch: now,
         boot: Instant::now(),
-        host: "127.0.0.1:4317".into(),
+        localhost: "localhost:4317".into(),
+        loopback: "127.0.0.1:4317".into(),
     };
     let retry = app.dispatch(Request {
         sent_utc_ms: now,

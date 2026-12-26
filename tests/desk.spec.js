@@ -21,7 +21,7 @@ const bridgePath = "./bridge.sh";
 const hookCommand = JSON.parse(readFileSync("practice/.codex/hooks.json")).hooks.UserPromptSubmit[0]
   .hooks[0].command;
 const owner = "simulated-thread",
-  url = "http://127.0.0.1:14317";
+  url = "http://localhost:14317";
 let dir, server, launchUrl;
 const env = { ...process.env, CODR_PORT: "14317", CODEX_THREAD_ID: owner };
 function cli(...args) {
@@ -147,30 +147,36 @@ async function arrow(page, label) {
   await page.keyboard.insertText(label);
   await page.keyboard.press("Escape");
 }
-test("the launch URL grants access until restart and invalid browser credentials return errors", async ({
+test("login redirects to a stable root and the session expires on restart", async ({
   page,
   browser,
   request,
 }) => {
   const firstUrl = launchUrl;
-  const workspace = page.url();
-  expect(new URL(workspace).pathname).toMatch(/^\/[A-Za-z0-9]{12}\/$/);
+  const workspace = url + "/";
+  expect(page.url()).toBe(workspace);
   const exchange = await page.request.get(firstUrl, { maxRedirects: 0 });
   expect(exchange.status()).toBe(303);
   expect(exchange.headers()["referrer-policy"]).toBe("no-referrer");
   expect(exchange.headers()["cache-control"]).toBe("no-store");
-  expect(exchange.headers().location).toBe(new URL(workspace).pathname);
+  expect(exchange.headers().location).toBe("/");
   const session = (await page.context().cookies(workspace)).find((c) => c.name.startsWith("codr_"));
   expect(session).toMatchObject({
+    name: "codr_14317",
+    domain: new URL(url).hostname,
     httpOnly: true,
     sameSite: "Strict",
-    path: new URL(workspace).pathname,
+    path: "/",
   });
   expect(session.value).not.toBe(new URL(firstUrl).searchParams.get("token"));
   const cookie = { Cookie: `${session.name}=${session.value}` };
+  expect((await page.request.get(workspace, { maxRedirects: 0 })).status()).toBe(200);
+  expect((await page.request.get(workspace + "?token=wrong")).status()).toBe(401);
+  await page.reload();
+  await ready(page);
   const reader = await browser.newPage();
   try {
-    for (const address of [url, url + "/?token=wrong", workspace]) {
+    for (const address of [workspace, workspace + "?token=wrong", workspace + "index.html"]) {
       expect((await reader.goto(address)).status()).toBe(401);
       await expect(reader.locator("body")).toContainText("requires authentication");
       await expect(reader.locator("#main")).toHaveCount(0);
@@ -196,10 +202,28 @@ test("the launch URL grants access until restart and invalid browser credentials
   expect(cli("doctor").editor_ready).toBe(false);
   await page.goto(launchUrl);
   await ready(page);
-  expect(page.url()).not.toBe(workspace);
-  expect((await request.get(page.url(), { headers: cookie })).status()).toBe(401);
+  expect(page.url()).toBe(workspace);
+  expect((await request.get(workspace, { headers: cookie })).status()).toBe(401);
+  const sessions = (await page.context().cookies(workspace)).filter((c) => c.name === session.name);
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0].value).not.toBe(session.value);
   await page.reload();
   await ready(page);
+});
+
+test("the original loopback address still works with its own login", async ({ page }) => {
+  const numeric = new URL(launchUrl);
+  numeric.hostname = "127.0.0.1";
+  const workspace = numeric.origin + "/";
+  expect((await page.request.get(workspace)).status()).toBe(401);
+  await page.goto("about:blank");
+  await expect.poll(() => cli("doctor").editor_ready).toBe(false);
+  const other = await page.context().newPage();
+  await other.goto(numeric.href);
+  await ready(other);
+  expect(other.url()).toBe(workspace);
+  expect((await other.request.get(workspace, { headers: { Origin: url } })).status()).toBe(403);
+  await other.close();
 });
 
 test("the server rejects direct unauthenticated WebSocket upgrades before any commands", async ({
@@ -216,7 +240,7 @@ test("the server rejects direct unauthenticated WebSocket upgrades before any co
     "Sec-WebSocket-Key": Buffer.alloc(16).toString("base64"),
     Origin: url,
   };
-  for (const address of [url + "/ws", socket, socket + "?token=wrong"]) {
+  for (const address of [socket, socket + "?token=wrong", socket + new URL(launchUrl).search]) {
     expect((await request.get(address, { headers })).status()).toBe(401);
   }
   const forged = { ...headers, Cookie: "codr_14317=invalid" };

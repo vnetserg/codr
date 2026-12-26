@@ -19,7 +19,11 @@ nix run .
 
 Nix sets up the Rust toolchain and the Codex bridge automatically.
 Leave the server running and open the **full URL printed in the terminal** in
-one browser tab. Keep the link private. Each restart gives you a new one.
+one browser tab. Keep the link private. After login you can return to
+`http://localhost:4317/` until the server restarts. Then use the new link.
+
+Only run Codr alongside local services you trust. Your browser can send
+the login cookie to other services on `localhost`, even on different ports.
 
 Codr saves your code, board, and timer in `.codr/`.
 

@@ -45,7 +45,8 @@ struct App {
     lease: tokio::sync::Mutex<()>,
     epoch: i64,
     boot: Instant,
-    host: String,
+    localhost: String,
+    loopback: String,
 }
 
 impl App {
@@ -208,21 +209,24 @@ async fn local(
     req: HttpRequest,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    if req
+    let host = req
         .headers()
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
-        != Some(&app.host)
+        .ok_or(StatusCode::FORBIDDEN)?;
+    if (host != app.localhost && host != app.loopback)
         || req
             .headers()
             .get(header::ORIGIN)
-            .is_some_and(|v| *v != format!("http://{}", app.host))
+            .is_some_and(|v| *v != format!("http://{host}"))
     {
         return Err(StatusCode::FORBIDDEN);
     }
     // Only the token exchange is public. In particular, no WebSocket upgrade
     // or static file request reaches a handler without a current session.
-    let mut res = if req.method() == Method::GET && req.uri().path() == "/" {
+    let login =
+        req.method() == Method::GET && req.uri().path() == "/" && req.uri().query().is_some();
+    let mut res = if login {
         app.auth.login(req.uri())
     } else if app.auth.authorized(req.headers()) {
         next.run(req).await
@@ -268,17 +272,17 @@ async fn main() -> Result<()> {
         lease: tokio::sync::Mutex::new(()),
         epoch: utc_ms(),
         boot: Instant::now(),
-        host: address.to_string(),
+        localhost: format!("localhost:{}", address.port()),
+        // Keep the original origin available for browser drafts saved under 127.0.0.1.
+        loopback: address.to_string(),
     });
     tokio::spawn(app.clone().inbox(inbox));
-    let workspace = Router::new()
+    let router = Router::new()
         .route("/ws", get(editor::upgrade))
         .fallback_service(ServeDir::new(assets))
-        .with_state(app.clone());
-    let router = Router::new()
-        .nest_service(&app.auth.scope, workspace)
+        .with_state(app.clone())
         .layer(middleware::from_fn_with_state(app.clone(), local));
-    println!("Codr   {}", app.auth.launch_url(&app.host));
+    println!("Codr   {}", app.auth.launch_url(&app.localhost));
     // Let Tokio drop active playground jobs (including their process guards
     // and temporary directories) on Ctrl-C and normal service shutdown.
     #[cfg(unix)]

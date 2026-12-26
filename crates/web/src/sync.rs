@@ -130,9 +130,7 @@ impl Client {
     async fn connect(&mut self) -> Result<(), ()> {
         let location = web_sys::window().unwrap().location();
         let host = location.host().map_err(|_| ())?;
-        let path = location.pathname().map_err(|_| ())?;
-        let (base, _) = path.rsplit_once('/').ok_or(())?;
-        let mut ws = WebSocket::open(&format!("ws://{host}{base}/ws")).map_err(|_| ())?;
+        let mut ws = WebSocket::open(&format!("ws://{host}/ws")).map_err(|_| ())?;
         let (outbox, mut outgoing) = futures_channel::mpsc::unbounded();
         let mut pending = None;
         let mut autosave = IntervalStream::new(220).fuse();
