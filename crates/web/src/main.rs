@@ -94,8 +94,8 @@ fn app() -> Element {
         header {
             div {class:"brand",
                 svg {width: "27",height:"27",view_box:"0 0 32 32",fill:"none","aria-hidden":"true",
-                    rect {width:"32",height:"32",rx:"9",fill:"#205e52"}
-                    path{d:"M15 8 7 16 15 24M24 8 16 16 24 24",stroke:"#b7f4cf",stroke_width:"3.5",stroke_linecap:"round",stroke_linejoin:"round"}
+                    rect {width:"32",height:"32",rx:"9",fill:"var(--nord8)"}
+                    path{d:"M15 8 7 16 15 24M24 8 16 16 24 24",stroke:"var(--nord0)",stroke_width:"3.5",stroke_linecap:"round",stroke_linejoin:"round"}
                 }
                 "Codr"
                 span {class:"workspace", "Interview workspace"}

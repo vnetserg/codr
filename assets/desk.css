@@ -17,12 +17,33 @@
   src: url("./fonts/Cascadia/CascadiaCode-Regular.woff2");
 }
 :root {
-  --ink: #172726;
-  --line: #dde3e1;
-  --quiet: #5b6969;
-  --green: #205e52;
-  --wash: #edf4f1;
-  background: #f3f5f4;
+  /* Nord palette shared by the workspace, Excalidraw and CodeMirror. */
+  --nord0: #2e3440;
+  --nord1: #3b4252;
+  --nord2: #434c5e;
+  --nord3: #4c566a;
+  --nord4: #d8dee9;
+  --nord5: #e5e9f0;
+  --nord6: #eceff4;
+  --nord7: #8fbcbb;
+  --nord8: #88c0d0;
+  --nord9: #81a1c1;
+  --nord10: #5e81ac;
+  --nord11: #bf616a;
+  --nord12: #d08770;
+  --nord13: #ebcb8b;
+  --nord14: #a3be8c;
+  --nord15: #b48ead;
+  --ink: var(--nord6);
+  --line: var(--nord2);
+  --quiet: var(--nord4);
+  --muted: color-mix(in srgb, var(--nord4) 60%, var(--nord3));
+  --accent: var(--nord8);
+  --wash: var(--nord2);
+  color-scheme: dark;
+  accent-color: var(--accent);
+  scrollbar-color: var(--nord3) var(--nord0);
+  background: var(--nord0);
   color: var(--ink);
   font:
     15px Desk,
@@ -31,6 +52,13 @@
 }
 body {
   margin: 0;
+}
+:focus-visible {
+  outline-color: var(--accent);
+}
+::selection {
+  background: var(--nord3);
+  color: var(--nord6);
 }
 #main {
   height: 100dvh;
@@ -60,7 +88,7 @@ header {
   flex-shrink: 0;
   justify-content: space-between;
   padding: 0 20px;
-  background: white;
+  background: var(--nord1);
   border-bottom: 1px solid var(--line);
   position: relative;
 }
@@ -88,7 +116,7 @@ header {
   }
 }
 nav {
-  background: #f0f3f2;
+  background: var(--nord0);
   border-radius: 10px;
   padding: 3px;
   gap: 2px;
@@ -111,12 +139,11 @@ nav button {
 }
 nav button:hover {
   color: var(--ink);
-  background: #e8edeb;
+  background: var(--wash);
 }
 nav button[aria-pressed="true"] {
-  color: var(--green);
-  background: white;
-  box-shadow: 0 1px 3px #162c2830;
+  color: var(--nord0);
+  background: var(--accent);
 }
 .right {
   gap: 16px;
@@ -133,10 +160,10 @@ footer span {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #27916c;
+  background: var(--nord14);
 }
 .offline i {
-  background: #c37735;
+  background: var(--nord12);
 }
 .timer-tools {
   display: flex;
@@ -165,6 +192,10 @@ footer span {
 }
 .timer-lock svg {
   width: 14px;
+  color: var(--accent);
+}
+.paused {
+  color: var(--nord13);
 }
 .timer-tools button {
   cursor: pointer;
@@ -176,7 +207,7 @@ footer span {
   min-width: 30px;
   height: 30px;
   border: none;
-  color: var(--green);
+  color: var(--accent);
   font:
     600 14px Desk,
     sans-serif;
@@ -185,11 +216,11 @@ footer span {
 }
 .timer-tools .timer-setup {
   padding: 0 11px;
-  background: var(--wash);
+  background: var(--nord0);
   white-space: nowrap;
 }
 .timer-tools button:hover:not(:disabled) {
-  background: #dcece5;
+  background: var(--nord3);
 }
 .timer-tools button:disabled {
   cursor: default;
@@ -203,12 +234,10 @@ footer span {
   padding: 15px 18px 18px;
   width: min(318px, calc(100vw - 32px));
   border-radius: 14px;
-  border: 1px solid var(--line);
-  box-shadow:
-    0 8px 32px #1a3b3221,
-    0 2px 6px #1a3b320a;
+  border: 1px solid var(--nord3);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
   color: var(--ink);
-  background: white;
+  background: var(--nord1);
 }
 .solo-heading,
 .presets,
@@ -228,13 +257,13 @@ footer span {
 }
 .presets button {
   flex: 1;
-  border: 1px solid var(--line);
+  border: 1px solid var(--nord3);
   color: var(--quiet);
 }
 .presets button[aria-pressed="true"] {
-  border-color: #9dc5b9;
-  color: var(--green);
-  background: var(--wash);
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--nord0);
 }
 .duration label {
   flex: 1;
@@ -249,23 +278,24 @@ footer span {
   font:
     18px Mono,
     monospace;
-  border: 1px solid #ccd6d2;
+  background: var(--nord0);
+  border: 1px solid var(--nord3);
   border-radius: 7px;
   color: var(--ink);
 }
 #solo-panel :focus-visible {
-  outline: 2px solid #549884;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 #solo-panel .solo-start {
   width: 100%;
-  background: var(--green);
-  color: white;
+  background: var(--accent);
+  color: var(--nord0);
   height: 37px;
   font-size: 15px;
 }
 #solo-panel .solo-start:hover:not(:disabled) {
-  background: #164b40;
+  background: var(--nord7);
 }
 .timer svg {
   width: 19px;
@@ -273,7 +303,7 @@ footer span {
 }
 .expired {
   font: 700 17px Desk;
-  color: #9e4c15;
+  color: var(--nord13);
 }
 main {
   flex: 1;
@@ -286,10 +316,9 @@ main {
 .panel {
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--nord0);
   border-radius: 12px;
-  border: 1px solid #d6dddb;
-  box-shadow: 0 1px 3px #253b3510;
+  border: 1px solid var(--line);
   overflow: hidden;
 }
 .divider,
@@ -304,10 +333,10 @@ main {
   width: 3px;
   height: 38px;
   border-radius: 8px;
-  background: #c4ceca;
+  background: var(--nord3);
 }
 .divider:hover span {
-  background: var(--green);
+  background: var(--accent);
 }
 .drag {
   position: fixed;
@@ -320,7 +349,8 @@ main {
   left: 50%;
   transform: translateX(-50%);
   padding: 15px;
-  background: #ffedd9;
+  background: var(--nord13);
+  color: var(--nord0);
   border-radius: 7px;
   z-index: 1000;
 }
@@ -340,24 +370,58 @@ main.Code {
   min-height: 0;
   min-width: 0;
 }
+/* Excalidraw also mounts dialogs and menus directly under body. */
+.excalidraw.theme--dark {
+  --default-bg-color: var(--nord0);
+  --island-bg-color: var(--nord1);
+  --popup-secondary-bg-color: var(--nord0);
+  --popup-text-color: var(--nord5);
+  --input-bg-color: var(--nord0);
+  --input-border-color: var(--nord3);
+  --input-hover-bg-color: var(--nord2);
+  --input-label-color: var(--nord4);
+  --color-gray-60: var(--muted);
+  --color-disabled: var(--muted);
+  --keybinding-color: var(--muted);
+  --link-color: var(--accent);
+  --focus-highlight-color: var(--accent);
+  --color-primary: var(--accent);
+  --color-primary-darker: var(--nord9);
+  --color-primary-darkest: var(--nord10);
+  --color-primary-light: var(--nord3);
+  --color-primary-light-darker: var(--nord2);
+  --color-primary-hover: var(--nord7);
+  --color-surface-primary-container: var(--nord3);
+  --color-on-primary-container: var(--accent);
+  --color-brand-active: var(--nord7);
+  --color-brand-hover: var(--nord7);
+  --color-surface-high: var(--nord2);
+  --color-surface-low: var(--nord1);
+  --color-surface-mid: var(--nord0);
+  --color-surface-lowest: var(--nord0);
+  --color-on-surface: var(--nord5);
+  --color-border-outline: var(--muted);
+  --color-border-outline-variant: var(--nord3);
+  --color-selection: var(--nord10);
+  --color-slider-track: var(--nord3);
+  --color-slider-thumb: var(--accent);
+}
+/* Blend the dark canvas into Polar Night only on screen. The scene and
+   the snapshot renderer retain the drawing's original colors. */
 #board .excalidraw {
-  --color-primary: #266657;
-  --color-primary-darker: #174a3f;
-  --color-primary-darkest: #10372e;
-  --color-primary-light: #dcf2ea;
-  --color-primary-contrast-offset: #f3faf6;
-  --color-surface-primary-container: #daeee6;
-  --color-on-primary-container: #154c40;
-  --color-brand-active: #cfeee0;
-  --color-brand-hover: #e4f4ed;
-  --color-brand-primary: #205e52;
-  --color-primary-hover: #205e52;
+  isolation: isolate;
+  background: var(--nord0);
+}
+#board .excalidraw__canvas.static {
+  filter: invert(100%) hue-rotate(180deg);
+  mix-blend-mode: screen;
 }
 .filebar {
   padding: 0 14px;
   height: 46px;
   gap: 16px;
-  border-bottom: 1px solid #e8edeb;
+  background: var(--nord1);
+  border-bottom: 1px solid var(--line);
   color: var(--quiet);
 }
 .file {
@@ -369,7 +433,7 @@ main.Code {
     monospace;
 }
 .file svg {
-  color: var(--green);
+  color: var(--accent);
 }
 .vim {
   gap: 8px;
@@ -379,33 +443,36 @@ main.Code {
 .vim button {
   width: 28px;
   height: 16px;
-  background: #c9d1cf;
+  background: var(--nord3);
   border-radius: 20px;
   padding: 2px;
 }
 .vim button[aria-checked="true"] {
-  background: var(--green);
+  background: var(--accent);
 }
 .vim button i {
   display: block;
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: white;
+  background: var(--nord6);
 }
 .vim button[aria-checked="true"] i {
   margin-left: auto;
+  background: var(--nord0);
 }
 .filebar select {
   padding: 4px 6px;
   border-radius: 6px;
-  background: #f2f5f4;
+  background: var(--nord0);
   field-sizing: content;
   color: var(--ink);
 }
 #code .cm-editor {
   height: 100%;
   outline: none;
+  background: var(--nord0);
+  color: var(--nord4);
 }
 #code .cm-scroller {
   font:
@@ -415,7 +482,7 @@ main.Code {
 #code .cm-content {
   --line-inset: 10px;
   padding: 13px 0;
-  caret-color: #144c42;
+  caret-color: var(--nord6);
 }
 #code .cm-line {
   padding: 0 var(--line-inset);
@@ -426,25 +493,50 @@ main.Code {
 }
 #code .cm-foldGutter span {
   padding: 0 4px;
-  color: #748d84;
+  color: var(--muted);
 }
 #code .cm-foldGutter span:hover {
-  color: var(--green);
+  color: var(--accent);
 }
 #code .cm-foldPlaceholder {
   background: var(--wash);
-  color: var(--green);
-  border: 1px solid var(--line);
+  color: var(--accent);
+  border: 1px solid var(--nord3);
   border-radius: 4px;
 }
-#code .cm-selectionMatch {
-  background-color: #d2ede1;
+#code .cm-selectionMatch,
+#code .cm-searchMatch {
+  background-color: color-mix(in srgb, var(--nord10) 40%, transparent);
   border-radius: 2px;
+}
+#code .cm-searchMatch .cm-selectionMatch {
+  background-color: transparent;
+}
+#code .cm-searchMatch,
+#code .cm-searchMatch span {
+  color: var(--nord6);
+}
+#code .cm-searchMatch-selected {
+  background: var(--nord13);
+}
+#code .cm-searchMatch-selected,
+#code .cm-searchMatch-selected span {
+  color: var(--nord0);
+}
+#code .cm-focused .cm-matchingBracket {
+  color: var(--accent);
+  background: var(--nord2);
+  box-shadow: inset 0 -1px var(--accent);
+}
+#code .cm-focused .cm-nonmatchingBracket {
+  color: var(--nord12);
+  background: transparent;
+  box-shadow: inset 0 -1px var(--nord11);
 }
 #code .cm-gutters {
   padding-left: 9px;
-  color: #8b9998;
-  background: #fff;
+  color: var(--muted);
+  background: var(--nord0);
   border: none;
 }
 #code .cm-lineNumbers .cm-gutterElement {
@@ -452,20 +544,58 @@ main.Code {
 }
 #code .cm-activeLineGutter,
 #code .cm-activeLine {
-  background-color: #205e520b;
+  /* The selection layer sits behind the active line. */
+  background-color: color-mix(in srgb, var(--nord2) 45%, transparent);
+}
+#code .cm-activeLineGutter {
+  color: var(--accent);
+}
+#code .cm-selectionBackground {
+  background: var(--nord2);
 }
 #code .cm-focused .cm-selectionBackground {
-  background-color: #aedbca;
+  background: var(--nord3);
 }
-#code .cm-fat-cursor {
-  background: var(--green);
-  color: white;
+#code .cm-cursor,
+#code .cm-dropCursor {
+  border-left-color: var(--nord6);
+}
+#code .cm-focused .cm-fat-cursor {
+  background: var(--nord6);
+}
+/* Vim copies the token color inline. Preserve transparent partial cursors
+   (replace mode and pending commands) and invert the full block's glyph. */
+#code .cm-focused .cm-fat-cursor:not([style*="color: transparent"]) {
+  color: var(--nord0) !important;
+}
+#code .cm-editor:not(.cm-focused) .cm-fat-cursor {
+  background: transparent;
+  outline: 1px solid var(--accent);
+}
+#code .cm-panels,
+#code .cm-tooltip {
+  background: var(--nord1);
+  color: var(--nord5);
+  border-color: var(--line);
+}
+#code .cm-button,
+#code .cm-textfield {
+  background: var(--nord0);
+  border: 1px solid var(--nord3);
+  border-radius: 4px;
+}
+#code .cm-button:hover {
+  background: var(--nord2);
+}
+#code .cm-vim-panel input {
+  color: var(--nord6);
 }
 .codefoot {
   height: 33px;
   padding: 0 14px;
   justify-content: space-between;
-  border-top: 1px solid #eef0ef;
+  background: var(--nord1);
+  border-top: 1px solid var(--line);
   color: var(--quiet);
   white-space: pre;
   font:
@@ -473,12 +603,12 @@ main.Code {
     monospace;
 }
 .mode {
-  background: var(--wash);
+  background: var(--nord0);
   padding: 3px 7px;
   border-radius: 4px;
   letter-spacing: 0.5px;
   text-transform: uppercase;
-  color: var(--green);
+  color: var(--accent);
 }
 footer {
   height: 34px;
@@ -496,7 +626,7 @@ footer svg {
   height: 14px;
 }
 footer strong {
-  color: #ab571e;
+  color: var(--nord12);
 }
 @media (max-width: 1200px) {
   .workspace {

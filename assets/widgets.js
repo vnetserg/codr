@@ -17,20 +17,34 @@ import {
   bracketMatching,
   foldGutter,
   foldKeymap,
+  HighlightStyle,
   indentOnInput,
   indentUnit,
   syntaxHighlighting,
-  defaultHighlightStyle,
 } from "@codemirror/language";
+import { tags as t } from "@lezer/highlight";
 import { indentationMarkers } from "@replit/codemirror-indentation-markers";
 import { Vim, vim, getCM } from "@replit/codemirror-vim";
 import { rustLanguage } from "@codemirror/lang-rust";
 import { goLanguage } from "@codemirror/lang-go";
 
+const nordHighlight = HighlightStyle.define([
+  { tag: [t.keyword, t.operator, t.bool], color: "var(--nord9)" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: "var(--nord8)" },
+  { tag: [t.typeName, t.namespace], color: "var(--nord7)" },
+  { tag: t.punctuation, color: "var(--nord6)" },
+  { tag: t.string, color: "var(--nord14)" },
+  { tag: t.number, color: "var(--nord15)" },
+  { tag: [t.meta, t.special(t.variableName), t.labelName], color: "var(--nord12)" },
+  { tag: t.escape, color: "var(--nord13)" },
+  { tag: t.comment, color: "var(--muted)" },
+  { tag: t.invalid, color: "var(--nord11)" },
+]);
+
 // Keep the bracket keymap before the default Backspace binding and after Vim.
 const codeEditing = [
   indentOnInput(),
-  indentationMarkers({ colors: { light: "#dce6e2", activeLight: "#a9c7bc" } }),
+  indentationMarkers({ colors: { dark: "var(--nord2)", activeDark: "var(--nord10)" } }),
   foldGutter(),
   closeBrackets(),
   keymap.of([...closeBracketsKeymap, ...foldKeymap]),
@@ -93,7 +107,8 @@ export function mount(json, callback) {
         highlightSelectionMatches(),
         bracketMatching(),
         lang.of(languages[language]),
-        syntaxHighlighting(defaultHighlightStyle),
+        EditorView.darkTheme.of(true),
+        syntaxHighlighting(nordHighlight),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
         EditorView.contentAttributes.of({ "aria-label": "Source code", spellcheck: "false" }),
         EditorView.updateListener.of((u) => {
@@ -115,12 +130,14 @@ export function mount(json, callback) {
     root.render(
       React.createElement(Excalidraw, {
         initialData: work.scene,
+        theme: "dark",
         handleKeyboardGlobally: false,
         autoFocus: false,
         detectScroll: false,
         validateEmbeddable: false,
         UIOptions: {
           canvasActions: {
+            toggleTheme: false,
             loadScene: false,
             saveToActiveFile: false,
             export: false,

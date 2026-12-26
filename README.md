@@ -23,6 +23,8 @@ From the root in Terminal, run one command and leave it running.
 
 Open [127.0.0.1:4317](http://127.0.0.1:4317) in one tab. Wait for **Connected** and **Idle** on a new workspace. Switch layouts or drag the divider. Click the intended pane before using shortcuts. In the pad press `i` to insert and Escape for normal mode. Use the language selector or switch Vim off without replacing your buffer.
 
+The workspace uses the dark [Nord palette](https://www.nordtheme.com/docs/colors-and-palettes/). The board displays in dark mode while saved scenes and PNG snapshots keep their original drawing colors.
+
 ### Practice without Codex
 
 With the local server running, click **Set timer** in the toolbar. Choose 15, 30, 45 or 60 minutes, or enter minutes and seconds, then click **Start timer**. No chat, skill or hook is needed.

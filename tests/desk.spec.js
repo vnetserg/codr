@@ -166,6 +166,35 @@ test("both live panes, exact text, thread isolation, restart and duplicates", as
   expect(c.summary.find((e) => e.type === "text").text).toBe("private-marker");
 });
 
+test("Nord keeps both carets legible and preserves the saved board colors", async ({ page }) => {
+  const night = "rgb(46, 52, 64)";
+  const snow = "rgb(236, 239, 244)";
+  const frost = "rgb(136, 192, 208)";
+  const block = page.locator("#code .cm-fat-cursor");
+  const caret = page.locator("#code .cm-cursor-primary.cm-cursor");
+  await type(page, 'fn main() {\n    let message = "hello";\n}');
+  await page.keyboard.type("gg0");
+  await expect(block).toHaveText("f");
+  await expect(block).toHaveCSS("background-color", snow);
+  await expect(block).toHaveCSS("color", night);
+  await expect(editor(page).getByText("main", { exact: true })).toHaveCSS("color", frost);
+  await expect(page.locator("#code .cm-editor")).toHaveCSS("background-color", night);
+  await page.keyboard.press("i");
+  await expect(caret).toHaveCSS("border-left-color", snow);
+  await page.keyboard.press("Escape");
+  await button(page, "Set timer").click();
+  await expect(block).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(block).toHaveCSS("outline-color", frost);
+  await expect(page.locator("#solo-panel")).toHaveCSS("background-color", "rgb(59, 66, 82)");
+  await page.keyboard.press("Escape");
+  await page.getByRole("switch", { name: "Vim" }).click();
+  await expect(caret).toHaveCSS("border-left-color", snow);
+  await expect(page.locator("#board .excalidraw.theme--dark").first()).toBeVisible();
+  cli("start", launch(), "90");
+  await arrow(page, "worker");
+  expect(snap().scene.appState.viewBackgroundColor).toBe("#ffffff");
+});
+
 test("Vim editing and undo history survive resizing, background ticks and focus changes", async ({
   page,
 }) => {
