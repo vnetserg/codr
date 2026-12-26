@@ -23,6 +23,14 @@ From the root in Terminal, run one command and leave it running.
 
 Open [127.0.0.1:4317](http://127.0.0.1:4317) in one tab. Wait for **Connected** and **Idle** on a new workspace. Switch layouts or drag the divider. Click the intended pane before using shortcuts. In the pad press `i` to insert and Escape for normal mode. Use the language selector or switch Vim off without replacing your buffer.
 
+### Practice without Codex
+
+With the local server running, click **Set timer** in the toolbar. Choose 15, 30, 45 or 60 minutes, or enter minutes and seconds, then click **Start timer**. No chat, skill or hook is needed.
+
+* Pause and resume beside the countdown. Reset returns to Idle. After **Time’s up**, press play to repeat the same duration. The board and code stay editable throughout.
+* The server saves the deadline or the exact paused time. You can reload or restart without losing either. Controls are disabled while disconnected. Reset a running or paused practice timer before starting a Codex interview.
+* A lock and **Codex** label mark a read-only interview timer. It stays locked at zero until Codex closes the round on your next message. After that, **New practice timer** lets you start a separate solo round. Starting it stops sharing work with the previous chat and keeps both editors intact.
+
 ### Editing code
 
 Tab and Shift+Tab indent and dedent. Rust uses four spaces, Go uses tabs and plain text uses two spaces. Changing languages keeps existing whitespace intact. Autocomplete stays disabled.
@@ -37,7 +45,7 @@ Tab and Shift+Tab indent and dedent. Rust uses four spaces, Go uses tabs and pla
 1. Open this Git checkout as a trusted local project. Review [the hook](.codex/hooks.json), [its implementation](crates/bridge/src/main.rs) and [the skill](.agents/skills/mock-interview/SKILL.md). The hook executes the already-built binary from the Git root for each submission. Rebuild from source you trust.
 2. In the desktop app select **Review hooks** in the composer or go to **Settings → Hooks**. Review and trust this project's synchronous `UserPromptSubmit` command if satisfied. Recheck after changes. Keep the standard workspace sandbox. See [OpenAI's hook reference](https://learn.chatgpt.com/docs/hooks) and [local skill discovery](https://learn.chatgpt.com/docs/build-skills).
 3. Start a **fresh local chat** here. Select `$mock-interview` in the composer and send `Start mock interview` on its own first line after the mention, followed by the entire Markdown brief in that same message. Use one mention. Copy either complete [system design prompt](examples/design.md) or [Rust prompt](examples/rust.md) for a full round. If you omit the total duration, Codex should ask before starting.
-4. Dictate or type in Codex, review the transcription and press Send. There is no browser Start button. The brief controls the interview. **Last captured** means the server published a fresh copy. Only a tool read or image inspection can establish what Codex actually examined.
+4. Dictate or type in Codex, review the transcription and press Send. Codex starts the interview countdown automatically. The brief controls the interview. **Last captured** means the server published a fresh copy. Only a tool read or image inspection can establish what Codex actually examined.
 
 The installed app runtime `0.180.0-alpha.5.1` reported hooks enabled. Its `skills/list` and `hooks/list` returned this repository skill and synchronous hook. The hook was **untrusted** at verification. No live interview, trust change or subscription request was performed.
 

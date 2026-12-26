@@ -553,3 +553,99 @@ test("unfinished label and offscreen arrow are included without a blur", async (
   expect(readFileSync(a.png).readUInt32BE(16)).toBeGreaterThan(1800);
   await expect(page.locator("#board textarea").last()).toBeFocused();
 });
+
+test("solo timer supports presets, pause across restart, reset and custom expiry without a chat", async ({
+  page,
+}) => {
+  const timer = page.getByRole("timer");
+  const setup = button(page, "Set timer");
+  const start = button(page, "Start timer");
+  const minutes = page.getByRole("spinbutton", { name: "Minutes" });
+  const seconds = page.getByRole("spinbutton", { name: "Seconds" });
+  await page.setViewportSize({ width: 1152, height: 720 });
+  await type(page, "preserved");
+  await setup.click();
+  await button(page, "15 min").click();
+  await expect(minutes).toHaveValue("15");
+  await page.screenshot({ path: "target/solo-setup.png" });
+  await start.click();
+  await expect(timer).toHaveText(/^(15:00|14:59)$/);
+  await button(page, "Pause timer").click();
+  await expect(button(page, "Resume timer")).toBeVisible();
+  const frozen = cli("doctor").clock;
+  expect(frozen.state).toBe("paused");
+  expect(frozen.session).toBeNull();
+  expect(frozen.practice.duration_seconds).toBe(900);
+  expect(hook("unrelated")).toBeNull();
+  await page.screenshot({ path: "target/solo-paused.png" });
+  await stop();
+  await expect(button(page, "Resume timer")).toBeDisabled();
+  await expect(button(page, "Reset timer")).toBeDisabled();
+  await boot();
+  await page.reload();
+  await ready(page);
+  await expect(button(page, "Resume timer")).toBeVisible();
+  await page.waitForTimeout(1100);
+  expect(cli("doctor").clock.remaining_ms).toBe(frozen.remaining_ms);
+  await button(page, "Resume timer").click();
+  await expect(button(page, "Pause timer")).toBeVisible();
+  await expect.poll(() => cli("doctor").clock.remaining_ms).toBeLessThan(frozen.remaining_ms);
+  await button(page, "Reset timer").click();
+  await setup.click();
+  await minutes.fill("0");
+  await seconds.fill("0");
+  await expect(start).toBeDisabled();
+  await seconds.fill("1");
+  await start.click();
+  await expect(timer).toHaveText("Time’s up");
+  await button(page, "Restart timer").click();
+  await expect(timer).toHaveText("00:01");
+  await button(page, "Reset timer").click();
+  await expect(setup).toBeVisible();
+  expect(cli("doctor").clock.state).toBe("idle");
+  await expect(editor(page)).toHaveText("preserved");
+});
+
+test("Codex locks browser controls through expiry and only a new solo round detaches the chat", async ({
+  page,
+}) => {
+  await button(page, "Set timer").click();
+  const session = cli("start", launch(), "3").clock.session;
+  const lock = page.getByTitle("Timer controlled by Codex");
+  await expect(lock).toBeVisible();
+  await page.screenshot({ path: "target/codex-timer.png" });
+  await expect(button(page, "Start timer")).not.toBeVisible();
+  await expect(page.getByRole("button", { name: /timer/i })).toHaveCount(0);
+  // Bypass the UI on the real editing connection to exercise server enforcement.
+  await page.addInitScript(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data) === "Ready") window.editorSocket = this;
+      return send.call(this, data);
+    };
+  });
+  await page.reload();
+  await ready(page);
+  await expect(lock).toBeVisible();
+  await page.evaluate((expected_id) => {
+    window.editorSocket.send(JSON.stringify({ Practice: { expected_id, action: "Reset" } }));
+  }, session.id);
+  await expect(page.getByText("This timer action is unavailable.")).toBeVisible();
+  expect(cli("doctor").clock.session).toEqual(session);
+  await expect(page.getByRole("timer")).toHaveText("Time’s up");
+  await expect(page.getByRole("button", { name: /timer/i })).toHaveCount(0);
+  expect(snap().submitted_state).toBe("expired");
+  expect(cli("finish", session.id).closed_now).toBe(true);
+  await expect(button(page, "New practice timer")).toBeVisible();
+  for (const width of [780, 1100, 1210, 1380]) {
+    await page.setViewportSize({ width, height: 720 });
+    const nav = await page.locator("header nav").boundingBox();
+    const status = await page.locator("header .right").boundingBox();
+    expect(nav.x + nav.width, `toolbar at ${width}px`).toBeLessThan(status.x);
+  }
+  await button(page, "New practice timer").click();
+  await expect(page.getByText(/stops sharing work with the previous chat/)).toBeVisible();
+  await button(page, "Start timer").click();
+  await expect(button(page, "Pause timer")).toBeVisible();
+  expect(hook("later follow-up")).toBeNull();
+});

@@ -92,7 +92,7 @@ impl App {
             let (clock, session_id, id) = {
                 let s = self.store.lock().unwrap();
                 let r = s
-                    .round
+                    .round()
                     .filter(|r| r.owner == owner)
                     .ok_or(Fault::WrongThread)?;
                 let id = snapshot::snapshot_id(r.session.id, turn);
@@ -105,6 +105,10 @@ impl App {
             };
             let capture = self.capture(session_id).await;
             let mut s = self.store.lock().unwrap();
+            // A closed chat may have been replaced by solo practice during export.
+            if s.round().is_none_or(|r| r.session.id != session_id) {
+                return Err(Fault::WrongThread);
+            }
             let snapshot = snapshot::publish(&mut s, id, clock, self.now(), capture)
                 .map_err(|_| Fault::Storage)?;
             return Ok(Reply::Snapshot { snapshot });
@@ -130,7 +134,7 @@ impl App {
                 clock: s.clock(now),
                 editor_ready: self.ready(),
                 last_saved: s.saved.stamp(),
-                last_capture: s.round.and_then(|r| r.last_capture),
+                last_capture: s.round().and_then(|r| r.last_capture),
             },
             Command::Launch { owner, key } => Reply::Launch {
                 handle: s.launch(owner, key, now),

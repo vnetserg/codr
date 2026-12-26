@@ -1,10 +1,11 @@
 mod sync;
+mod timer;
 mod widgets;
 
 use dioxus::prelude::*;
-use gloo_timers::future::TimeoutFuture;
 use js_sys::Date;
-use protocol::{Clock, Language, Phase, Stamp};
+use protocol::{Clock, Language, Stamp};
+use timer::{Outbox, Timer};
 
 fn main() {
     dioxus::launch(app);
@@ -13,7 +14,7 @@ fn main() {
 #[derive(Clone, Copy)]
 struct Ui {
     clock: Signal<(Clock, f64)>,
-    connected: Signal<bool>,
+    outbox: Outbox,
     dirty: Signal<bool>,
     saving: Signal<bool>,
     last: Signal<Option<Stamp>>,
@@ -29,44 +30,6 @@ fn Icon(path: &'static str) -> Element {
     rsx! {svg { width: "16", height:"16", view_box: "0 0 24 24", fill:"none", stroke:"currentColor", stroke_width:"1.75", stroke_linecap:"round",stroke_linejoin:"round","aria-hidden":"true",
         path { d:path }
     }}
-}
-
-fn time_text(clock: Clock, received: f64) -> String {
-    if clock.state == Phase::Idle {
-        return "Idle".into();
-    }
-    let ms = (clock.remaining_ms - (Date::now() - received).max(0.0) as i64).max(0);
-    if ms == 0 {
-        return "Time’s up".into();
-    }
-    let seconds = (ms + 999) / 1000;
-    let short = format!("{:02}:{:02}", seconds / 60 % 60, seconds % 60);
-    if seconds >= 3600 {
-        format!("{:02}:{short}", seconds / 3600)
-    } else {
-        short
-    }
-}
-
-#[component]
-fn Timer(source: Signal<(Clock, f64)>) -> Element {
-    let mut tick = use_signal(|| 0_u32);
-    use_future(move || async move {
-        loop {
-            TimeoutFuture::new(200).await;
-            tick += 1;
-        }
-    });
-    let _ = tick();
-    let (clock, received) = source();
-    let text = time_text(clock, received);
-    let expired = text == "Time’s up";
-    rsx! {
-        div { class:"timer", class:if expired{"expired"}, role:"timer",
-            Icon {path:"M21 13a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 9v4l3 2M10 1h4M19 5l1-1" }
-            "{text}"
-        }
-    }
 }
 
 fn captured(last: Option<Stamp>) -> String {
@@ -87,7 +50,7 @@ fn captured(last: Option<Stamp>) -> String {
 fn app() -> Element {
     let mut ui = Ui {
         clock: use_signal(|| (Clock::at(None, 0), 0.0)),
-        connected: use_signal(|| false),
+        outbox: use_signal(|| None),
         dirty: use_signal(|| false),
         saving: use_signal(|| false),
         last: use_signal(|| None),
@@ -101,7 +64,7 @@ fn app() -> Element {
     let mut layout = use_signal(|| "Split");
     let mut width = use_signal(|| 54.0);
     let mut drag = use_signal(|| false);
-    let connected = (ui.connected)();
+    let connected = ui.outbox.read().is_some();
     let status = if connected { "Connected" } else { "Offline" };
     let save = if (ui.dirty)() || (ui.saving)() {
         if connected { "Saving…" } else { "Unsynced" }
@@ -147,7 +110,7 @@ fn app() -> Element {
             div {class:"right",
                 div {class:"status",class:if !connected{"offline"}, i{} "{status}" }
                 div {class:"save",Icon{path:"M6 18a5 5 0 0 1-1-10 7 7 0 0 1 14 2 4 4 0 0 1 0 8M9 16l2 2 5-5"} "{save}"}
-                Timer{source:ui.clock}
+                Timer{source:ui.clock,outbox:ui.outbox}
             }
         }
         main {class:"{active}",style:"--left: {width}%;",

@@ -83,7 +83,9 @@ pub fn publish(
     now: i64,
     capture: Capture,
 ) -> Result<Snapshot> {
-    let mut round = store.round.unwrap();
+    let mut round = store
+        .round()
+        .ok_or_else(|| anyhow::anyhow!("no active chat"))?;
     ensure!(submitted.session.unwrap().id == round.session.id);
     let stamp = capture.saved.stamp();
     let work = capture.saved.document.work;

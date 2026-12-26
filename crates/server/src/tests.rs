@@ -103,3 +103,83 @@ async fn retry_after_browser_disconnect_recovers_session_without_restarting() {
         first.deadline_utc_ms
     );
 }
+
+#[test]
+fn solo_timer_freezes_exact_remainder_and_survives_restart() {
+    use PracticeAction::*;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let start = Start {
+        duration_seconds: 90,
+    };
+    assert_eq!(
+        store.practice(
+            None,
+            Start {
+                duration_seconds: 0
+            },
+            0
+        ),
+        Err(Fault::Invalid)
+    );
+    store.practice(None, start, 100).unwrap();
+    let id = store.clock(100).practice.unwrap().id;
+    assert!(store.round().is_none());
+    assert_eq!(store.clock(101).remaining_ms, 89_999);
+    assert_eq!(store.practice(None, start, 200), Err(Fault::Busy));
+    store.practice(Some(id), Pause, 1323).unwrap();
+    assert_eq!(store.clock(5000).remaining_ms, 88_777);
+    drop(store);
+
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.clock(200_000).state, Phase::Paused);
+    assert_eq!(store.clock(200_000).elapsed_ms, 1223);
+    let handle = store.launch(Id::new_v4(), Id::new_v4(), 200_000);
+    assert_eq!(store.start(handle, 60, 200_000).unwrap_err(), Fault::Busy);
+    store.practice(Some(id), Resume, 200_000).unwrap();
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.clock(288_776).remaining_ms, 1);
+    assert_eq!(store.clock(288_777).state, Phase::Expired);
+    assert!(store.practice(Some(id), Pause, 288_777).is_err());
+    store.practice(Some(id), start, 300_000).unwrap();
+    let next = store.clock(300_000).practice.unwrap().id;
+    assert_ne!(next, id);
+    assert!(store.practice(Some(id), Reset, 300_001).is_err());
+    store.practice(Some(next), Reset, 300_002).unwrap();
+    assert_eq!(store.clock(300_003).state, Phase::Idle);
+    drop(store);
+    assert_eq!(
+        Store::open(dir.path()).unwrap().clock(300_005).state,
+        Phase::Idle
+    );
+}
+
+#[test]
+fn browser_cannot_modify_a_codex_timer_even_at_zero() {
+    use PracticeAction::*;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let owner = Id::new_v4();
+    let handle = store.launch(owner, Id::new_v4(), 100);
+    let session = store.start(handle, 1, 100).unwrap();
+    let id = Some(session.id);
+    let start = Start {
+        duration_seconds: 60,
+    };
+    for now in [200, 1100] {
+        for action in [start, Pause, Resume, Reset] {
+            assert_eq!(store.practice(id, action, now), Err(Fault::Busy));
+        }
+        assert_eq!(store.clock(now).session.unwrap().deadline_utc_ms, 1100);
+        assert_eq!(store.round().unwrap().owner, owner);
+    }
+    store.finish(owner, session.id, 1100).unwrap();
+    assert!(store.practice(id, Reset, 1101).is_err());
+    store.practice(id, start, 1102).unwrap();
+    assert!(store.round().is_none());
+    assert_eq!(
+        store.finish(owner, session.id, 1103).unwrap_err(),
+        Fault::WrongThread
+    );
+}

@@ -40,6 +40,14 @@ async fn send(socket: &mut WebSocket, msg: ToBrowser) -> Result<()> {
     Ok(())
 }
 
+fn tick(app: &App) -> ToBrowser {
+    let store = app.store.lock().unwrap();
+    ToBrowser::Tick {
+        clock: store.clock(app.now()),
+        last_capture: store.round().and_then(|r| r.last_capture),
+    }
+}
+
 async fn run(app: &App, socket: &mut WebSocket) -> Result<()> {
     let saved = app.store.lock().unwrap().saved.clone();
     send(
@@ -60,14 +68,7 @@ async fn run(app: &App, socket: &mut WebSocket) -> Result<()> {
         let message = tokio::select! {
             _ = ticks.tick() => {
                 ensure!(ready || connected.elapsed() < Duration::from_secs(15));
-                let msg = {
-                    let store = app.store.lock().unwrap();
-                    ToBrowser::Tick {
-                        clock: store.clock(app.now()),
-                        last_capture: store.round.and_then(|r| r.last_capture),
-                    }
-                };
-                send(socket, msg).await?;
+                send(socket, tick(app)).await?;
                 continue;
             }
             Some(job) = rx.recv() => {
@@ -103,6 +104,23 @@ async fn run(app: &App, socket: &mut WebSocket) -> Result<()> {
             FromBrowser::Ready => {
                 ready = true;
                 *app.editor.lock().unwrap() = Some(tx.clone());
+            }
+            FromBrowser::Practice {
+                expected_id,
+                action,
+            } => {
+                let result = if ready {
+                    app.store
+                        .lock()
+                        .unwrap()
+                        .practice(expected_id, action, app.now())
+                } else {
+                    Err(Fault::NotReady)
+                };
+                if let Err(fault) = result {
+                    send(socket, ToBrowser::TimerError(fault)).await?;
+                }
+                send(socket, tick(app)).await?;
             }
             FromBrowser::Freeze(ticket, _) if !valid(ticket) || frozen.is_some() => continue,
             FromBrowser::Save(doc) | FromBrowser::Freeze(_, doc) => {

@@ -77,10 +77,17 @@ header {
   margin-left: 6px;
   border-left: 1px solid var(--line);
 }
+@media (min-width: 766px) {
+  #main > header {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) max-content minmax(max-content, 1fr);
+    column-gap: 12px;
+  }
+  .right {
+    justify-self: end;
+  }
+}
 nav {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   background: #f0f3f2;
   border-radius: 10px;
   padding: 3px;
@@ -131,16 +138,134 @@ footer span {
 .offline i {
   background: #c37735;
 }
-.timer {
+.timer-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   padding-left: 16px;
   border-left: 1px solid var(--line);
+}
+.timer {
+  margin-right: 4px;
+  white-space: nowrap;
   font:
     17px Mono,
     monospace;
-  min-width: 83px;
   justify-content: center;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+}
+
+.timer-lock,
+.paused {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.timer-lock svg {
+  width: 14px;
+}
+.timer-tools button {
+  cursor: pointer;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  min-width: 30px;
+  height: 30px;
+  border: none;
+  color: var(--green);
+  font:
+    600 14px Desk,
+    sans-serif;
+  border-radius: 7px;
+  background: transparent;
+}
+.timer-tools .timer-setup {
+  padding: 0 11px;
+  background: var(--wash);
+  white-space: nowrap;
+}
+.timer-tools button:hover:not(:disabled) {
+  background: #dcece5;
+}
+.timer-tools button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+#solo-panel {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 56px 16px auto auto;
+  margin: 0;
+  padding: 15px 18px 18px;
+  width: min(318px, calc(100vw - 32px));
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  box-shadow:
+    0 8px 32px #1a3b3221,
+    0 2px 6px #1a3b320a;
+  color: var(--ink);
+  background: white;
+}
+.solo-heading,
+.presets,
+.duration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.solo-heading strong {
+  font-size: 18px;
+}
+#solo-panel p {
+  font-weight: 400;
+  color: var(--quiet);
+}
+.presets button {
+  flex: 1;
+  border: 1px solid var(--line);
+  color: var(--quiet);
+}
+.presets button[aria-pressed="true"] {
+  border-color: #9dc5b9;
+  color: var(--green);
+  background: var(--wash);
+}
+.duration label {
+  flex: 1;
+  min-width: 0;
+  color: var(--quiet);
+}
+.duration input {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 5px;
+  padding: 9px;
+  font:
+    18px Mono,
+    monospace;
+  border: 1px solid #ccd6d2;
+  border-radius: 7px;
+  color: var(--ink);
+}
+#solo-panel :focus-visible {
+  outline: 2px solid #549884;
+  outline-offset: 2px;
+}
+#solo-panel .solo-start {
+  width: 100%;
+  background: var(--green);
+  color: white;
+  height: 37px;
+  font-size: 15px;
+}
+#solo-panel .solo-start:hover:not(:disabled) {
+  background: #164b40;
 }
 .timer svg {
   width: 19px;
@@ -373,7 +498,7 @@ footer svg {
 footer strong {
   color: #ab571e;
 }
-@media (max-width: 1020px) {
+@media (max-width: 1200px) {
   .workspace {
     display: none;
   }
@@ -387,17 +512,14 @@ footer strong {
     padding: 0 12px;
   }
 }
-@media (max-width: 850px) {
-  nav {
-    position: static;
-    transform: none;
-  }
+@media (max-width: 1080px) {
   .brand {
     font-size: 0;
   }
   .timer {
-    min-width: 65px;
     font-size: 14px;
+  }
+  .timer-tools {
     padding-left: 9px;
   }
   .right {
@@ -407,7 +529,7 @@ footer strong {
     gap: 8px;
   }
 }
-@media (max-width: 680px) {
+@media (max-width: 765px) {
   header {
     flex-wrap: wrap;
     height: 90px;

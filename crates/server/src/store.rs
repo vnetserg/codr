@@ -16,6 +16,17 @@ pub struct Round {
     pub last_capture: Option<Stamp>,
 }
 
+// Keep the original Codex JSON shape so existing bindings and deadlines
+// survive upgrades. Only a Codex round has an owner for the hook to match.
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Timer {
+    Codex(Round),
+    Practice(Practice),
+    #[default]
+    Idle,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Saved {
     pub workspace: Id,
@@ -42,7 +53,7 @@ struct Launch {
 pub struct Store {
     pub root: PathBuf,
     pub saved: Saved,
-    pub round: Option<Round>,
+    timer: Timer,
     launches: Vec<Launch>,
     _lock: fs::File,
 }
@@ -92,26 +103,87 @@ impl Store {
             saved
         };
         let path = root.join("round.json");
-        let round = if path.try_exists()? {
-            Some(read(&path)?)
+        let timer = if path.try_exists()? {
+            read(&path)?
         } else {
-            None
+            Timer::Idle
         };
         Ok(Self {
             root: root.to_owned(),
             saved,
-            round,
+            timer,
             launches: vec![],
             _lock: lock,
         })
     }
+    pub fn round(&self) -> Option<Round> {
+        match self.timer {
+            Timer::Codex(r) => Some(r),
+            _ => None,
+        }
+    }
+
     pub fn clock(&self, now: i64) -> Clock {
-        Clock::at(self.round.as_ref().map(|r| &r.session), now)
+        match self.timer {
+            Timer::Codex(r) => Clock::at(Some(&r.session), now),
+            Timer::Practice(p) => Clock::solo(p, now),
+            Timer::Idle => Clock::at(None, now),
+        }
+    }
+
+    pub fn practice(
+        &mut self,
+        expected_id: Option<Id>,
+        action: PracticeAction,
+        now: i64,
+    ) -> Result<(), Fault> {
+        use PracticeAction::*;
+        let clock = self.clock(now);
+        if expected_id != clock.timer_id() {
+            return Err(Fault::Busy);
+        }
+        let next = match (self.timer, action) {
+            (Timer::Codex(r), _) if !r.session.closed => return Err(Fault::Busy),
+            (_, Start { duration_seconds }) => {
+                if matches!(clock.state, Phase::Running | Phase::Paused) {
+                    return Err(Fault::Busy);
+                }
+                if duration_seconds == 0 {
+                    return Err(Fault::Invalid);
+                }
+                Timer::Practice(Practice {
+                    id: Id::new_v4(),
+                    duration_seconds,
+                    countdown: Countdown::Running {
+                        deadline_utc_ms: now + i64::from(duration_seconds) * 1000,
+                    },
+                })
+            }
+            (Timer::Practice(mut p), Pause) if clock.state == Phase::Running => {
+                p.countdown = Countdown::Paused {
+                    remaining_ms: clock.remaining_ms,
+                };
+                Timer::Practice(p)
+            }
+            (Timer::Practice(mut p), Resume) if clock.state == Phase::Paused => {
+                p.countdown = Countdown::Running {
+                    deadline_utc_ms: now + clock.remaining_ms,
+                };
+                Timer::Practice(p)
+            }
+            (Timer::Practice(_), Reset) => Timer::Idle,
+            _ => return Err(Fault::Busy),
+        };
+        self.store_timer(next)?;
+        if matches!(action, Start { .. }) {
+            self.launches.clear();
+        }
+        Ok(())
     }
 
     pub fn launch(&mut self, owner: Id, key: Id, now: i64) -> Id {
         self.launches.retain(|l| l.expires > now);
-        if let Some(r) = self.round.filter(|r| r.owner == owner && r.key == key) {
+        if let Some(r) = self.round().filter(|r| r.owner == owner && r.key == key) {
             return r.handle;
         }
         if let Some(l) = self
@@ -131,14 +203,20 @@ impl Store {
         handle
     }
 
-    pub fn persist(&mut self, round: Round) -> Result<(), Fault> {
-        write(&self.root.join("round.json"), &round).map_err(|_| Fault::Storage)?;
-        self.round = Some(round);
+    fn store_timer(&mut self, timer: Timer) -> Result<(), Fault> {
+        write(&self.root.join("round.json"), &timer).map_err(|_| Fault::Storage)?;
+        self.timer = timer;
         Ok(())
     }
 
+    pub fn persist(&mut self, round: Round) -> Result<(), Fault> {
+        self.store_timer(Timer::Codex(round))
+    }
+
     pub fn started(&self, handle: Id) -> Option<Session> {
-        self.round.filter(|r| r.handle == handle).map(|r| r.session)
+        self.round()
+            .filter(|r| r.handle == handle)
+            .map(|r| r.session)
     }
 
     pub fn start(&mut self, handle: Id, duration: i64, now: i64) -> Result<Session, Fault> {
@@ -150,7 +228,7 @@ impl Store {
             .iter()
             .find(|l| l.handle == handle && l.expires > now)
             .ok_or(Fault::InvalidHandle)?;
-        if self.clock(now).state == Phase::Running {
+        if matches!(self.clock(now).state, Phase::Running | Phase::Paused) {
             return Err(Fault::Busy);
         }
         if duration <= 0 {
@@ -179,7 +257,7 @@ impl Store {
 
     pub fn finish(&mut self, owner: Id, id: Id, now: i64) -> Result<bool, Fault> {
         let mut r = self
-            .round
+            .round()
             .filter(|r| r.owner == owner && r.session.id == id)
             .ok_or(Fault::WrongThread)?;
         if r.session.closed {

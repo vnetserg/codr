@@ -134,7 +134,7 @@ impl Client {
             .host()
             .map_err(|_| ())?;
         let mut ws = WebSocket::open(&format!("ws://{host}/ws")).map_err(|_| ())?;
-        let (render_tx, mut renders) = futures_channel::mpsc::unbounded();
+        let (outbox, mut outgoing) = futures_channel::mpsc::unbounded();
         let mut pending = None;
         let mut autosave = IntervalStream::new(220).fuse();
         let mut heard = js_sys::Date::now();
@@ -145,7 +145,7 @@ impl Client {
                     heard=js_sys::Date::now();
                     serde_json::from_str::<ToBrowser>(&raw).map_err(|_|())?
                 },
-                result=renders.next().fuse()=>{
+                result=outgoing.next().fuse()=>{
                     if let Some(reply)=result {send(&mut ws,reply).await?;}
                     continue;
                 },
@@ -172,7 +172,6 @@ impl Client {
                         send(&mut ws, FromBrowser::Save(self.flush()?)).await?;
                     }
                     send(&mut ws, FromBrowser::Ready).await?;
-                    self.ui.connected.set(true);
                 }
                 ToBrowser::Tick {
                     clock,
@@ -180,6 +179,24 @@ impl Client {
                 } => {
                     self.ui.clock.set((clock, js_sys::Date::now()));
                     self.ui.last.set(last_capture);
+                    if self.ui.outbox.peek().is_none() {
+                        self.ui.outbox.set(Some(outbox.clone()));
+                    }
+                }
+                ToBrowser::TimerError(error) => {
+                    let msg = match error {
+                        Fault::Storage => "Could not save timer",
+                        Fault::Busy => "This timer action is unavailable.",
+                        _ => "Could not update timer",
+                    };
+                    self.ui.warning.set(msg);
+                    let mut warning = self.ui.warning;
+                    spawn(async move {
+                        TimeoutFuture::new(4000).await;
+                        if *warning.peek() == msg {
+                            warning.set("");
+                        }
+                    });
                 }
                 ToBrowser::Ack(rev) => {
                     let mut l = self.local.as_ref().unwrap().borrow_mut();
@@ -196,7 +213,7 @@ impl Client {
                 },
                 ToBrowser::Render(ticket) => {
                     if let Some((_, doc)) = pending.take().filter(|(t, _)| *t == ticket) {
-                        let tx = render_tx.clone();
+                        let tx = outbox.clone();
                         wasm_bindgen_futures::spawn_local(async move {
                             let reply = match widgets::png(&doc.work).await {
                                 Ok(png) => FromBrowser::Rendered(ticket, doc.rev, png),
@@ -228,13 +245,13 @@ pub async fn run(ui: Ui) {
         widgets: None,
     };
     while client.connect().await.is_err() {
-        client.ui.connected.set(false);
+        client.ui.outbox.set(None);
         if client.widgets.is_some() {
             let _ = client.flush();
         }
         TimeoutFuture::new(650).await;
     }
-    client.ui.connected.set(false);
+    client.ui.outbox.set(None);
     // Keep editors alive so even conflicting work can be copied out.
     std::future::pending::<()>().await;
 }

@@ -7,6 +7,7 @@ pub use uuid::Uuid as Id;
 pub enum Phase {
     Idle,
     Running,
+    Paused,
     Expired,
     Closed,
 }
@@ -20,8 +21,32 @@ pub struct Session {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Practice {
+    pub id: Id,
+    pub duration_seconds: u32,
+    pub countdown: Countdown,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Countdown {
+    Running { deadline_utc_ms: i64 },
+    Paused { remaining_ms: i64 },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum PracticeAction {
+    Start { duration_seconds: u32 },
+    Pause,
+    Resume,
+    Reset,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Clock {
     pub session: Option<Session>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub practice: Option<Practice>,
     pub observed_utc_ms: i64,
     pub elapsed_ms: i64,
     pub remaining_ms: i64,
@@ -29,9 +54,42 @@ pub struct Clock {
 }
 
 impl Clock {
+    pub fn timer_id(&self) -> Option<Id> {
+        self.session
+            .map(|s| s.id)
+            .or_else(|| self.practice.map(|p| p.id))
+    }
+
+    pub fn solo(practice: Practice, now: i64) -> Self {
+        let duration = i64::from(practice.duration_seconds) * 1000;
+        let (remaining_ms, state) = match practice.countdown {
+            Countdown::Paused { remaining_ms } => (remaining_ms, Phase::Paused),
+            Countdown::Running { deadline_utc_ms } => {
+                let left = (deadline_utc_ms - now).clamp(0, duration);
+                (
+                    left,
+                    if left == 0 {
+                        Phase::Expired
+                    } else {
+                        Phase::Running
+                    },
+                )
+            }
+        };
+        Self {
+            session: None,
+            practice: Some(practice),
+            observed_utc_ms: now,
+            elapsed_ms: duration - remaining_ms,
+            remaining_ms,
+            state,
+        }
+    }
+
     pub fn at(session: Option<&Session>, now: i64) -> Self {
         let mut clock = Self {
             session: session.copied(),
+            practice: None,
             observed_utc_ms: now,
             elapsed_ms: 0,
             remaining_ms: 0,
@@ -129,6 +187,7 @@ pub enum ToBrowser {
     Ack(Revision),
     Capture(Ticket),
     Render(Ticket),
+    TimerError(Fault),
     Duplicate,
     Conflict,
 }
@@ -136,6 +195,10 @@ pub enum ToBrowser {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum FromBrowser {
     Ready,
+    Practice {
+        expected_id: Option<Id>,
+        action: PracticeAction,
+    },
     Save(Document),
     Freeze(Ticket, Document),
     Rendered(Ticket, Revision, String),
