@@ -172,7 +172,7 @@ export function mount(json, callback) {
         lineNumbers(),
         highlightActiveLineGutter(),
         highlightActiveLine(),
-        drawSelection(),
+        drawSelection({ cursorBlinkRate: 0 }),
         history(),
         search(),
         highlightSelectionMatches(),

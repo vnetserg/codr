@@ -122,6 +122,7 @@ async function ready(page) {
 }
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const editor = (page) => page.locator("#code .cm-content");
+const savedWork = () => JSON.parse(readFileSync(join(dir, ".codr/work.json"), "utf8")).document.work;
 async function type(page, text) {
   await editor(page).click();
   await page.keyboard.press("Escape");
@@ -302,7 +303,7 @@ test("both live panes, exact text, thread isolation, restart and duplicates", as
   await page.reload();
   await ready(page);
   await stop();
-  await expect(page.getByText("Offline", { exact: true })).toBeVisible();
+  await expect(page.locator(".status")).toContainText("Offline");
   await boot();
   await page.goto(launchUrl);
   await ready(page);
@@ -321,12 +322,14 @@ test("Nord keeps both carets legible and preserves the saved board colors", asyn
   await type(page, 'fn main() {\n    let message = "hello";\n}');
   await page.keyboard.type("gg0");
   await expect(block).toHaveText("f");
+  await expect(block.locator("..")).toHaveCSS("animation-duration", "0s");
   await expect(block).toHaveCSS("background-color", snow);
   await expect(block).toHaveCSS("color", night);
   await expect(editor(page).getByText("main", { exact: true })).toHaveCSS("color", frost);
   await expect(page.locator("#code .cm-editor")).toHaveCSS("background-color", night);
   await page.keyboard.press("i");
   await expect(caret).toHaveCSS("border-left-color", snow);
+  await expect(caret.locator("..")).toHaveCSS("animation-duration", "0s");
   await page.keyboard.press("Escape");
   await button(page, "Set timer").click();
   await expect(block).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -335,10 +338,53 @@ test("Nord keeps both carets legible and preserves the saved board colors", asyn
   await page.keyboard.press("Escape");
   await page.getByRole("switch", { name: "Vim" }).click();
   await expect(caret).toHaveCSS("border-left-color", snow);
+  await expect(caret.locator("..")).toHaveCSS("animation-duration", "0s");
   await expect(page.locator("#board .excalidraw.theme--dark").first()).toBeVisible();
   cli("start", launch(), "90");
   await arrow(page, "worker");
   expect(snap().scene.appState.viewBackgroundColor).toBe("#ffffff");
+});
+
+test("autosave keeps the connected header quiet", async ({ page }) => {
+  await type(page, "autosaved");
+  await expect.poll(() => savedWork().code).toBe("autosaved");
+  await expect(page.locator(".status")).toHaveText("Connected");
+  await expect(page.locator("header .save")).toHaveCount(0);
+  await expect(page.locator("header")).not.toContainText(/Saved|Saving/);
+});
+
+test("Cmd+S and Ctrl+S do nothing across the workspace", async ({ page }) => {
+  const canvas = page.locator("#board canvas.interactive");
+  for (const target of [editor(page), canvas, button(page, "Split")]) {
+    const canceled = await target.evaluate((node) => {
+      let reachedTarget = false;
+      const onKey = () => {
+        reachedTarget = true;
+      };
+      node.addEventListener("keydown", onKey, true);
+      const blocked = ["metaKey", "ctrlKey"].map((modifier) => {
+        const event = new KeyboardEvent("keydown", {
+          key: "s",
+          code: "KeyS",
+          [modifier]: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        node.dispatchEvent(event);
+        return event.defaultPrevented && !reachedTarget;
+      });
+      node.removeEventListener("keydown", onKey, true);
+      return blocked;
+    });
+    expect(canceled).toEqual([true, true]);
+  }
+  await editor(page).click();
+  await page.keyboard.press("i");
+  await page.keyboard.type("s");
+  await page.keyboard.press("Meta+s");
+  await page.keyboard.press("Control+s");
+  await page.keyboard.type("t");
+  await expect(editor(page)).toHaveText("st");
 });
 
 test("Vim editing and undo history survive resizing, background ticks and focus changes", async ({
@@ -535,7 +581,7 @@ test("legacy buffers reopen as plain text with no execution controls", async ({ 
 test("Format runs rustfmt only on demand and is one undoable edit", async ({ page }) => {
   const raw = 'fn main(){let x=42;println!("{x}");}';
   const formatted = 'fn main() {\n    let x = 42;\n    println!("{x}");\n}\n';
-  const saved = () => JSON.parse(readFileSync(join(dir, ".codr/work.json"), "utf8")).document.work.code;
+  const saved = () => savedWork().code;
   await type(page, raw);
   await expect.poll(saved).toBe(raw);
   await button(page, "Run").click();
@@ -751,7 +797,7 @@ test("expiry mid-capture, silent zero, later feedback, new prompt and owner", as
   await button(page, "Split").click();
   await type(page, " revised");
   await arrow(page, "final");
-  await expect(page.locator(".save")).toHaveText("Saved");
+  await expect.poll(() => savedWork().scene.elements.some((e) => e.text === "final")).toBe(true);
   await page.reload();
   await ready(page);
   const later = snap(randomUUID(), "Any more feedback?");
@@ -776,7 +822,7 @@ test("offline reload recovers unsynced text and skill fallback uses real thread 
   await stop();
   await expect(page.locator(".status")).toHaveText("Offline");
   await type(page, "edit offline");
-  await expect(page.locator(".save")).toHaveText("Unsynced");
+  await expect(page.locator(".status")).toContainText("Unsynced");
   await boot();
   await page.goto(launchUrl);
   await ready(page);
@@ -818,9 +864,7 @@ test("capture bypasses pending saves and isolates edits made during PNG renderin
   let response = "";
   child.stdout.on("data", (data) => (response += data));
   const exit = once(child, "exit");
-  await expect
-    .poll(() => cliSaved().document.work.scene.elements.some((e) => e.text === "frozen"))
-    .toBe(true);
+  await expect.poll(() => savedWork().scene.elements.some((e) => e.text === "frozen")).toBe(true);
   await page.waitForTimeout(140);
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
@@ -838,9 +882,6 @@ test("capture bypasses pending saves and isolates edits made during PNG renderin
   expect(next.code).toContain("new");
   expect(next.summary).toEqual([]);
   expect(next.last_saved.rev.board).toBeGreaterThan(snapshot.last_saved.rev.board);
-  function cliSaved() {
-    return JSON.parse(readFileSync(join(dir, ".codr/work.json")));
-  }
 });
 
 test("rejects foreign origin, unknown thread, and keeps Vim focused past zero", async ({

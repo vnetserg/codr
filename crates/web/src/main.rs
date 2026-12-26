@@ -74,13 +74,12 @@ fn app() -> Element {
     let mut width = use_signal(|| 54.0);
     let mut drag = use_signal(|| false);
     let connected = ui.outbox.read().is_some();
-    let status = if connected { "Connected" } else { "Offline" };
-    let save = if (ui.dirty)() || (ui.saving)() {
-        if connected { "Saving…" } else { "Unsynced" }
-    } else if connected {
-        "Saved"
+    let status = if connected {
+        "Connected"
+    } else if (ui.dirty)() || (ui.saving)() {
+        "Offline · Unsynced"
     } else {
-        "Waiting"
+        "Offline"
     };
     let last = captured((ui.last)());
     let rust = (ui.language)() == Language::Rust;
@@ -116,7 +115,6 @@ fn app() -> Element {
             }
             div {class:"right",
                 div {class:"status",class:if !connected{"offline"}, i{} "{status}" }
-                div {class:"save",Icon{path:"M6 18a5 5 0 0 1-1-10 7 7 0 0 1 14 2 4 4 0 0 1 0 8M9 16l2 2 5-5"} "{save}"}
                 Timer{source:ui.clock,outbox:ui.outbox}
             }
         }
