@@ -12,15 +12,9 @@ nix run .
 
 Open [127.0.0.1:4317](http://127.0.0.1:4317). The first run builds the server, bridge and browser assets. The launcher puts the flake's Rust toolchain and native linker first on the server's PATH. Run, Compile, Test and Format use that toolchain even if rustup is installed. On macOS the launcher also sets the Nix SDK path. The workspace stays in `.codr/` in your current directory.
 
-`nix build` creates `result/bin/codr` and `result/bin/codr-bridge`. For **Codex interviews**, place the packaged bridge at the path used by the project hook and skill. Repeat after updating the bridge. Solo practice needs only `nix run .`.
+For **Codex interviews**, `nix run .` automatically links `target/release/bridge` to the packaged bridge before starting the server. It refreshes that link after upgrades and leaves existing Cargo builds, manual installs and custom links alone. [Review the project hook in Codex](#review-and-use-in-codex) before your first interview. The launcher leaves trust settings unchanged.
 
-```sh
-nix build
-mkdir -p target/release
-install -m 755 result/bin/codr-bridge target/release/bridge
-```
-
-Use `nix develop` for the same pinned Rust toolchain, including the WebAssembly target, rustfmt and Clippy, plus Node.js 24 and Git. The flake provides outputs for Apple Silicon macOS and x86-64 and ARM64 Linux.
+`nix build` creates `result/bin/codr` and `result/bin/codr-bridge`. Use `nix develop` for the same pinned Rust toolchain, including the WebAssembly target, rustfmt and Clippy, plus Node.js 24 and Git. The flake provides outputs for Apple Silicon macOS and x86-64 and ARM64 Linux.
 
 ## Build and start with Cargo
 
@@ -112,7 +106,7 @@ Run a 60-second interview. Ask me to design a counter for unique riders boarding
 
 ## Verification
 
-`nix flake check` builds the package and runs the native tests. To test the Nix package in Chrome, run `nix build`, then `CODR_TEST_PACKAGE=./result npm test` with npm dependencies installed. This starts the server with an empty PATH to verify that the launcher supplies the playground tools.
+`nix flake check` builds the package and runs the native tests. To test the Nix package in Chrome, run `nix build`, then `CODR_TEST_PACKAGE=./result npm test` with npm dependencies installed. The tests start the server with an empty PATH and no local bridge to verify that the launcher supplies the playground tools and sets up the Codex bridge.
 
 Run the following from the root with npm dependencies installed and Chrome available. The xtask includes both native release builds and the WASM release build.
 

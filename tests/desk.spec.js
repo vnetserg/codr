@@ -1,15 +1,21 @@
 import { test, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, symlinkSync, existsSync } from "node:fs";
+import {
+  copyFileSync,
+  readFileSync,
+  writeFileSync,
+  mkdtempSync,
+  mkdirSync,
+  symlinkSync,
+  existsSync,
+} from "node:fs";
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
 const nixPackage = process.env.CODR_TEST_PACKAGE;
 const serverPath = nixPackage ? resolve(nixPackage, "bin/codr") : resolve("target/release/server");
-const bridgePath = nixPackage
-  ? resolve(nixPackage, "bin/codr-bridge")
-  : resolve("target/release/bridge");
+const bridgePath = "./target/release/bridge";
 const hookCommand = JSON.parse(readFileSync(".codex/hooks.json")).hooks.UserPromptSubmit[0].hooks[0]
   .command;
 const owner = "simulated-thread",
@@ -74,8 +80,16 @@ test.beforeEach(async ({ page }) => {
   dir = mkdtempSync(resolve("target/interview test "));
   execFileSync("git", ["init", "-q"], { cwd: dir });
   mkdirSync(join(dir, "sub"));
-  mkdirSync(join(dir, "target/release"), { recursive: true });
-  symlinkSync(bridgePath, join(dir, "target/release/bridge"));
+  if (nixPackage) {
+    // Start like a fresh checkout. The launcher must provide the hook and CLI's executable.
+    mkdirSync(join(dir, ".codex"));
+    mkdirSync(join(dir, "crates/bridge"), { recursive: true });
+    copyFileSync(".codex/hooks.json", join(dir, ".codex/hooks.json"));
+    copyFileSync("crates/bridge/Cargo.toml", join(dir, "crates/bridge/Cargo.toml"));
+  } else {
+    mkdirSync(join(dir, "target/release"), { recursive: true });
+    symlinkSync(resolve(bridgePath), join(dir, bridgePath));
+  }
   external = [];
   errors = [];
   page.on("pageerror", (e) => {
