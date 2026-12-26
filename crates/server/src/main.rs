@@ -164,10 +164,9 @@ impl App {
     }
 
     // One consumer serializes transitions, deduplication and atomic publication.
-    async fn inbox(self: Arc<Self>) {
-        let dir = self.store.lock().unwrap().root.join("inbox");
+    async fn inbox(self: Arc<Self>, dir: &Path) {
         loop {
-            if let Ok(files) = fs::read_dir(&dir) {
+            if let Ok(files) = fs::read_dir(dir) {
                 for file in files.flatten() {
                     let path = file.path();
                     if path.extension().is_none_or(|v| v != "req")
@@ -244,6 +243,8 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let address = listener.local_addr()?;
     let store = Store::open(Path::new(".codr"))?;
+    let inbox = bridge_inbox()?;
+    store::private_dir(inbox)?;
     // The hook runs outside the server's environment. Publish the matching bridge
     // atomically, only after acquiring the workspace lock.
     let bridge = std::env::var("CODR_BRIDGE").unwrap_or_else(|_| "./target/release/bridge".into());
@@ -259,7 +260,7 @@ async fn main() -> Result<()> {
         boot: Instant::now(),
         host: address.to_string(),
     });
-    tokio::spawn(app.clone().inbox());
+    tokio::spawn(app.clone().inbox(inbox));
     let workspace = Router::new()
         .route("/ws", get(editor::upgrade))
         .fallback_service(ServeDir::new(assets))

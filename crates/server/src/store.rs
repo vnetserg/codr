@@ -79,17 +79,21 @@ pub fn write(path: &Path, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
+pub fn private_dir(dir: &Path) -> Result<()> {
+    ensure!(!dir.is_symlink(), "refusing symlink");
+    if !dir.try_exists()? {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(dir)?;
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn open(root: &Path) -> Result<Self> {
-        for dir in [root.to_owned(), root.join("inbox"), root.join("snapshots")] {
-            ensure!(!dir.is_symlink(), "refusing symlink");
-            if !dir.try_exists()? {
-                let mut builder = fs::DirBuilder::new();
-                #[cfg(unix)]
-                std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-                builder.create(dir)?;
-            }
-        }
+        private_dir(root)?;
+        private_dir(&root.join("snapshots"))?;
         let lock = root.join("lock");
         ensure!(!lock.is_symlink(), "invalid lock");
         let lock = fs::File::options()

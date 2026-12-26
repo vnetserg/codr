@@ -1,6 +1,26 @@
 mod types;
 pub use types::*;
 
+/// Server and bridge both run from the checkout root. Only the inbox needs
+/// to be writable by a Codex session scoped to the practice directory.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn bridge_inbox() -> std::io::Result<&'static std::path::Path> {
+    use std::path::Path;
+
+    let practice = Path::new("practice");
+    if practice.is_symlink() {
+        return Err(std::io::Error::other(
+            "refusing symlinked practice directory",
+        ));
+    }
+    Ok(if practice.is_dir() {
+        Path::new("practice/.codr-inbox")
+    } else {
+        // Standalone runs outside a checkout keep the original layout.
+        Path::new(".codr/inbox")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

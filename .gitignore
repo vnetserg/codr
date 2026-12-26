@@ -1,6 +1,7 @@
 /target/
 /node_modules/
 /.codr/
+/practice/.codr-inbox/
 /test-results/
 /playwright-report/
 /result

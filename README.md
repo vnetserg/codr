@@ -1,6 +1,6 @@
 # Codr
 
-Open a local Excalidraw board and Vim-enabled CodeMirror pad. Practice solo with a timer and a local Rust playground, or conduct an interview in a **local Codex chat in this checkout** using your existing subscription. The app works offline after setup. Codex still needs its usual connection.
+Open a local Excalidraw board and Vim-enabled CodeMirror pad. Practice solo with a timer and a local Rust playground, or conduct an interview in a **local Codex chat opened in [`practice/`](practice/)** using your existing subscription. The app works offline after setup. Codex still needs its usual connection.
 
 ## Start with Nix
 
@@ -12,7 +12,7 @@ nix run .
 
 Open the **full URL printed in the terminal**, including `?token=…`. The first run builds the server, bridge and browser assets. The launcher puts the flake's Rust toolchain and native linker first on the server's PATH. Run, Compile, Test and Format use that toolchain even if rustup is installed. On macOS the launcher also sets the Nix SDK path. The workspace stays in `.codr/` in your current directory.
 
-For **Codex interviews**, the hook and skill use [`./bridge.sh`](bridge.sh). Running `nix run .` is enough to make the matching bridge available. Nix leaves Cargo's `target/` directory alone. Run `./bridge.sh doctor` to check the connection. [Review the project hook in Codex](#review-and-use-in-codex) before your first interview and whenever its command changes.
+Keep the server running from the **Git root** for both solo practice and Codex interviews. The launcher makes the matching bridge available automatically and leaves Cargo's `target/` directory alone. Run `./bridge.sh doctor` at the root or `../bridge.sh doctor` from `practice/` to check the same server. [Review the practice hook in Codex](#review-and-use-in-codex) before your first interview.
 
 `nix build` creates `result/bin/codr` and `result/bin/codr-bridge`. Use `nix develop` for the same pinned Rust toolchain, including the WebAssembly target, rustfmt and Clippy, plus Node.js 24 and Git. The flake provides outputs for Apple Silicon macOS and x86-64 and ARM64 Linux.
 
@@ -74,16 +74,23 @@ Tab and Shift+Tab indent and dedent. Rust uses four spaces and plain text uses t
 
 ## Review and use in Codex
 
-1. Open this Git checkout as a trusted local project. Review [the hook](.codex/hooks.json), [the launcher](bridge.sh), [the Rust bridge](crates/bridge/src/main.rs) and [the skill](.agents/skills/mock-interview/SKILL.md). The hook executes the already-built binary from the Git root for each submission. Rebuild from source you trust.
+Use two local Codex projects in the same checkout.
+
+| Open in Codex | What to use it for |
+| --- | --- |
+| Repository root | Develop Codr. Root chats load neither the interview hook nor the skill. |
+| [`practice/`](practice/) | Solve problems with the interview hook and `$mock-interview` skill. |
+
+After upgrading, restart the server from the root and open fresh chats so Codex loads the new layout. Changing directories in a shell inside an existing chat does not switch that chat's project. Saved work, timers and snapshots stay in the original `.codr/` directory.
+
+1. Open `practice/` as a local project. Review [the hook](practice/.codex/hooks.json), [the launcher](bridge.sh), [the Rust bridge](crates/bridge/src/main.rs) and [the skill](practice/.agents/skills/mock-interview/SKILL.md). The hook executes the already-built binary from the Git root for each submission in this project. Rebuild from source you trust.
 2. In the desktop app select **Review hooks** in the composer or go to **Settings → Hooks**. Review and trust this project's synchronous `UserPromptSubmit` command if satisfied. Recheck after changes. Keep the standard workspace sandbox. See [OpenAI's hook reference](https://learn.chatgpt.com/docs/hooks) and [local skill discovery](https://learn.chatgpt.com/docs/build-skills).
 3. Start a **fresh local chat** here. Select `$mock-interview` in the composer and send `Start mock interview` on its own first line after the mention, followed by the entire Markdown brief in that same message. Use one mention. Copy either complete [system design prompt](examples/design.md) or [Rust prompt](examples/rust.md) for a full round. If you omit the total duration, Codex should ask before starting.
 4. Dictate or type in Codex, review the transcription and press Send. Codex starts the interview countdown automatically. The brief controls the interview. **Last captured** means the server published a fresh copy. Only a tool read or image inspection can establish what Codex actually examined.
 
-The installed app runtime `0.180.0-alpha.5.1` reported hooks enabled. Its `skills/list` and `hooks/list` returned this repository skill and synchronous hook. The hook was **untrusted** at verification. No live interview, trust change or subscription request was performed.
-
 ## One-minute desktop smoke test
 
-With the server running and the tab connected, send this as one message in a new local chat.
+With the server running and the tab connected, send this as one message in a new local chat in `practice/`.
 
 ```text
 $mock-interview Start mock interview
@@ -100,16 +107,16 @@ Run a 60-second interview. Ask me to design a counter for unique riders boarding
 * Axum listens on IPv4 loopback, checks Host and Origin, grants one editing connection and serves only packaged assets. It persists UTC epoch milliseconds, measuring elapsed time monotonically between restarts. Expiry never generates a message. The hook records submission time before capture so a deadline crossed during rendering can be distinguished from an already-expired submission.
 * The Rust hook hashes the real session and turn IDs. It ignores unrelated submissions. A ten-minute launch handle binds the start to the originating chat and doubles as its idempotency key. A running timer cannot be replaced. After expiry, starting a new round changes the binding and retains the work. Finish closes once and keeps follow-ups bound.
 * After locking the workspace the server records its bridge path in `.codr/bridge-path`. The launcher prefers the recorded Nix package, then checks `target/release/bridge` and `result/bin/codr-bridge` relative to the checkout. It never invokes a build tool during a prompt.
-* The CLI exchanges atomic files in `.codr/inbox` so sandboxed commands need no network. Run `./bridge.sh doctor` for JSON status. The skill uses `start HANDLE SECONDS`, `snapshot` and `finish SESSION_UUID`. Without hook context it discloses degraded mode and uses `launch` or `snapshot` with the thread identity exposed by Codex. Never set another thread's ID. A new start waits up to five seconds for the editor, capture up to four seconds, CLI requests eight seconds and the hook twelve.
+* The CLI exchanges atomic files in `practice/.codr-inbox/`. This keeps bridge writes inside the practice sandbox without network access. Standalone runs without a `practice/` directory use `.codr/inbox/`. The skill uses `start HANDLE SECONDS`, `snapshot` and `finish SESSION_UUID`. Without hook context it discloses degraded mode and uses `launch` or `snapshot` with the thread identity exposed by Codex. Never set another thread's ID. A new start waits up to five seconds for the editor, capture up to four seconds, CLI requests eight seconds and the hook twelve.
 * Each turn requests a synchronous copy of both widgets, including referenced files. Rust flushes it separately from ordinary 220 ms autosaves and pins its revisions while the full scene renders. Matching board revisions can reuse a PNG. A late export cannot replace another turn. Each immutable `.codr/snapshots/UUID/` contains `meta.json`, `code.txt`, `summary.json`, `scene.excalidraw` and, when available, `board.png`. A timeout, disconnect or failed export is marked explicitly. Saved evidence can miss unsynced edits.
 * The brief and transcript stay in Codex. Source and drawings remain in plaintext on disk and enter Codex context when inspected. Treat the local OS account and checkout as trusted. Snapshots accumulate until archived or removed. Browser storage holds pending edits while awaiting acknowledgment. Large scenes can exceed browser storage, the 32 MiB WebSocket limit or the export timeout. PNGs are capped at 4096 pixels on their longest edge.
 
 ## Troubleshooting and removal
 
-* If the skill or hook is absent, reopen this checkout in a fresh **local** chat, check project trust, hook review and the built binary. Cloud orchestration or managed policy can prevent local command hooks. With no usable thread identity or backend, stop and restore the connection. Do not disable sandboxing.
+* If the skill or hook is absent, open a fresh **local** chat in `practice/` and check project trust, hook review and the built binary. Cloud orchestration or managed policy can prevent local command hooks. With no usable thread identity or backend, stop and restore the connection. Do not disable sandboxing.
 * If `doctor` reports `offline`, run the server from the same Git root. If `editor_ready` is false or the browser reports an authentication error, open the full link from the latest server start. Close a duplicate tab and reload the tab you want to use. On conflict, copy the work before reloading. Use `CODR_PORT=4318 ./target/release/server` and the printed link if the port is occupied.
 * For a **clean reset**, first wait for Saved, close the tab and stop the server with Ctrl-C. From the root run `mv .codr "../codr-backup-$(date +%Y%m%d-%H%M%S)"` and restart. This archives the binding, deadline, work and snapshots together. A fresh workspace ignores old browser drafts. Restore by stopping again and moving the backup back to `.codr` with no existing directory there.
-* To remove the integration, disable the project hook in Settings, stop the server and remove `.codex/hooks.json` and `.agents/skills/mock-interview/`. Reopen the project. To uninstall everything, archive work first, delete this dedicated checkout including generated `target/`, `node_modules/` and `.codr/`, then clear site data for the loopback origin. No global configuration is required.
+* To remove the integration, disable the practice hook in Settings, stop the server and remove `practice/.codex/hooks.json` and `practice/.agents/skills/mock-interview/`. Reopen the project. To uninstall everything, archive work first, delete this dedicated checkout including generated `target/`, `node_modules/` and `.codr/`, then clear site data for the loopback origin. No global configuration is required.
 
 ## Verification
 

@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import {
+  chmodSync,
   copyFileSync,
   renameSync,
   readFileSync,
@@ -16,19 +17,20 @@ import { randomUUID } from "node:crypto";
 const nixPackage = process.env.CODR_TEST_PACKAGE;
 const serverPath = nixPackage ? resolve(nixPackage, "bin/codr") : resolve("target/release/server");
 const bridgePath = "./bridge.sh";
-const hookCommand = JSON.parse(readFileSync(".codex/hooks.json")).hooks.UserPromptSubmit[0].hooks[0]
-  .command;
+const hookCommand = JSON.parse(readFileSync("practice/.codex/hooks.json")).hooks.UserPromptSubmit[0]
+  .hooks[0].command;
 const owner = "simulated-thread",
   url = "http://127.0.0.1:14317";
 let dir, server, launchUrl;
 const env = { ...process.env, CODR_PORT: "14317", CODEX_THREAD_ID: owner };
 function cli(...args) {
-  return JSON.parse(execFileSync(bridgePath, args, { cwd: dir, env }));
+  return JSON.parse(execFileSync("../bridge.sh", args, { cwd: join(dir, "practice"), env }));
 }
 function hook(prompt, turn_id = randomUUID(), session_id = owner) {
-  const input = { hook_event_name: "UserPromptSubmit", session_id, turn_id, prompt, cwd: dir };
+  const cwd = join(dir, "practice");
+  const input = { hook_event_name: "UserPromptSubmit", session_id, turn_id, prompt, cwd };
   const text = execFileSync("/bin/sh", ["-c", hookCommand], {
-    cwd: join(dir, "sub"),
+    cwd,
     env,
     input: JSON.stringify(input),
   }).toString();
@@ -82,7 +84,7 @@ test.beforeEach(async ({ page }) => {
   mkdirSync("target", { recursive: true });
   dir = mkdtempSync(resolve("target/interview test "));
   execFileSync("git", ["init", "-q"], { cwd: dir });
-  mkdirSync(join(dir, "sub"));
+  mkdirSync(join(dir, "practice"));
   copyFileSync(bridgePath, join(dir, bridgePath));
   if (!nixPackage) {
     mkdirSync(join(dir, "target/release"), { recursive: true });
@@ -218,6 +220,22 @@ test("the server rejects direct unauthenticated WebSocket upgrades before any co
   const foreign = { ...headers, Origin: "https://another.invalid" };
   expect((await page.request.get(socket, { headers: foreign })).status()).toBe(403);
   expect(cli("doctor").editor_ready).toBe(false);
+});
+
+test("practice hook and CLI share root state with a read-only legacy inbox", async () => {
+  const legacy = join(dir, ".codr/inbox");
+  mkdirSync(legacy, { recursive: true });
+  chmodSync(legacy, 0o500);
+  try {
+    const handle = launch();
+    expect(handle).toBeTruthy();
+    const { session } = cli("start", handle, "60").clock;
+    expect(snap().clock.session).toEqual(session);
+    const root = JSON.parse(execFileSync(bridgePath, ["doctor"], { cwd: dir, env }));
+    expect(root.clock.session).toEqual(session);
+  } finally {
+    chmodSync(legacy, 0o700);
+  }
 });
 
 test("bridge launcher prefers the running package and ignores invalid or stale hints", async () => {
