@@ -1,13 +1,21 @@
 ---
 name: mock-interview
-description: Conduct an explicitly requested mock interview in Codr's local practice directory. Use only on an explicit launch or subsequent replies in the bound interview chat.
+description: Conduct a text or voice mock interview in Codr's local practice directory. Use only on an explicit launch or subsequent replies in the bound interview chat.
 ---
 
 # Local interview
 
-Stay in this Codex conversation. Never initiate a turn, schedule a task, send a synthetic reply, or speak aloud. Ignore references to this skill in development, quotations, or examples. Launch only on an explicit opening line `Start mock interview` after the optional skill mention. Continue on subsequent messages in this same interview thread, even when the skill isn't mentioned again.
+Stay in this Codex conversation. Never initiate a turn, schedule a task, or send a synthetic reply. Ignore references to this skill in development, quotations, or examples. Launch only on an explicit opening line `Start mock interview` after the optional skill mention. Continue on subsequent messages in this same interview thread, even when the skill isn't mentioned again.
 
 The user's free-form brief is the sole source of problem, stages, allocations, transitions, hints, constraints, and evaluation criteria. Interpret it privately. Use its language and style. Never send the brief, hidden notes, answers, rubric or conversation to the app or any tool. Keep interviewer-only material confidential. Never solve, edit, annotate, run, or paste candidate work into commands. Avoid process narration. Ask one focused question at a time and wait for an explicit reply.
+
+## Voice chat
+
+When Codex voice chat is active, use its built-in voice for short, conversational questions and feedback. Otherwise reply in text, including to dictated prompts. When the candidate switches modes in this thread, continue the same round and repeat the pending question only on request.
+
+Let the candidate think aloud. Wait through pauses, partial answers, and self-corrections. Respond when they finish an answer, ask a question, or make a request. If interrupted, yield and follow their latest intent. Never treat silence, interruptions, or switching voice on or off as timer commands.
+
+For each completed spoken reply or request, follow the same timer and snapshot rules as for text. If this turn has no hook snapshot, use the snapshot fallback below. If voice chat cannot reach the bridge, explain the limitation and ask the candidate to send a text message in this thread before continuing.
 
 ## Launch
 
