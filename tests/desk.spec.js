@@ -24,9 +24,15 @@ const owner = "simulated-thread",
   url = "http://localhost:14317";
 let dir, server, launchUrl;
 const env = { ...process.env, CODR_PORT: "14317", CODEX_THREAD_ID: owner };
-function cli(...args) {
-  return JSON.parse(execFileSync("../bridge.sh", args, { cwd: join(dir, "practice"), env }));
+function cliFor(thread, ...args) {
+  const output = execFileSync("../bridge.sh", args, {
+    cwd: join(dir, "practice"),
+    env: { ...env, CODEX_THREAD_ID: thread },
+  });
+  return JSON.parse(output);
 }
+const cli = (...args) => cliFor(owner, ...args);
+const launch = () => cli("launch").handle;
 function hook(prompt, turn_id = randomUUID(), session_id = owner) {
   const cwd = join(dir, "practice");
   const input = { hook_event_name: "UserPromptSubmit", session_id, turn_id, prompt, cwd };
@@ -43,7 +49,6 @@ function hook(prompt, turn_id = randomUUID(), session_id = owner) {
 }
 const design = readFileSync("examples/design.md", "utf8");
 const coding = readFileSync("examples/rust.md", "utf8");
-const launch = () => hook(design + "\nprivate-marker").handle;
 function snap(turn, prompt = "dictated reply") {
   const { snapshot } = hook(prompt, turn);
   const path = join(dir, ".codr/snapshots", snapshot.snapshot_id);
@@ -248,6 +253,15 @@ test("the server rejects direct unauthenticated WebSocket upgrades before any co
   const foreign = { ...headers, Origin: "https://another.invalid" };
   expect((await page.request.get(socket, { headers: foreign })).status()).toBe(403);
   expect(cli("doctor").editor_ready).toBe(false);
+});
+
+test("the hook ignores opening prompts until CLI start, then snapshots them", async () => {
+  const prompt = design + "\nprivate-marker";
+  expect(hook(prompt)).toBeNull();
+  const handle = launch();
+  expect(hook(prompt)).toBeNull();
+  const { session } = cli("start", handle, "60").clock;
+  expect(snap(randomUUID(), prompt).clock.session).toEqual(session);
 });
 
 test("practice hook and CLI share root state with a read-only legacy inbox", async () => {
@@ -851,8 +865,9 @@ test("expiry mid-capture, silent zero, later feedback, new prompt and owner", as
   expect(later.code).toBe("after zero revised");
   expect(later.summary.some((e) => e.text === "final")).toBe(true);
   expect(later.clock.remaining_ms).toBe(0);
-  const handle = hook(coding, randomUUID(), "second").handle;
-  const second = cli("start", handle, "60").clock.session;
+  expect(hook(coding, randomUUID(), "second")).toBeNull();
+  const handle = cliFor("second", "launch").handle;
+  const second = cliFor("second", "start", handle, "60").clock.session;
   expect(second.id).not.toBe(id);
   expect(hook("unrelated")).toBeNull();
   const fresh = hook("reply", randomUUID(), "second").snapshot;

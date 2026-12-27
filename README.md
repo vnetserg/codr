@@ -51,9 +51,10 @@ Give me a 30-minute Rust interview on merging overlapping intervals.
 Ask one question at a time. Give hints only if I ask.
 ```
 
-You can pause, resume, or reset the timer in the browser or ask Codex to do it.
-Each reply in the interview chat shares a snapshot of your code and board,
-even while paused.
+The skill starts the interview through the local bridge. Once it starts,
+the hook captures your code and board on each reply in that chat, even while
+paused. You can pause, resume, or reset the timer in the browser or ask Codex
+to do it.
 
 To finish early, ask Codex to stop the timer. You can still ask for feedback
 after stopping or when time runs out. **Reset** returns the timer to Idle and
