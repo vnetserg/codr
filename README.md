@@ -2,7 +2,7 @@
 
 Codr is a tool for AI-assisted SE interview practice. It supports system design problems and coding exercises in Rust.
 
-> This project is 100% vibe-coded. Use it at your own risk.
+> Disclaimer: this project is 100% vibe-coded. Use it at your own risk.
 
 <p align="center">
   <a href="docs/screenshots/system-design.png?raw=true"><img src="docs/screenshots/system-design.png" width="49%" alt="System design board showing a URL shortener with Redis, Postgres, and Kafka"></a>
